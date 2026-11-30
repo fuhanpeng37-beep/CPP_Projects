@@ -2,6 +2,8 @@
 
 #include "db.hpp"
 #include "Online.hpp"
+#include <cstdlib>
+#include <ctime>
 
 #define BOARD_ROW 15
 #define BOARD_COL 15
@@ -12,7 +14,7 @@ typedef enum
 {
     GAME_START,
     GAME_OVER
-} room_statu;
+} Room_statu;
 
 class Room
 {
@@ -28,7 +30,16 @@ public:
     // 处理下棋动作
     Json::Value Chess_handler(Json::Value &req)
     {
+
         Json::Value resp;
+        // 1.判断游戏是否结束
+        if (_room_statu == GAME_OVER)
+        {
+            resp["optype"] = "put_chess";
+            resp["result"] = "false";
+            resp["reason"] = "游戏已经结束!";
+            return resp;
+        }
 
         // 2.判断下棋双方是否在线，若有一方掉线则另一方获胜
         uint64_t cur_uid = req["uid"].asUInt64();
@@ -44,12 +55,19 @@ public:
             resp["uid"] = cur_uid;
             resp["row"] = row;
             resp["col"] = col;
-            resp["winner"] = _online_manager->Is_in_game_room(_white_id) == false ? _black_id : _white_id;
+            resp["winner"] = (Json::UInt64)(_online_manager->Is_in_game_room(_white_id) == false ? _black_id : _white_id);
             return resp;
         }
 
         // 3.判断下棋的位置是否合理
-        if (_board[row][col] != 0)
+        if (!(row >= 0 && row < BOARD_ROW && col >= 0 && col < BOARD_COL))
+        {
+            resp["optype"] = "put_chess";
+            resp["result"] = "false";
+            resp["reason"] = "放置的位置超出棋盘范围!";
+            return resp;
+        }
+        else if (_board[row][col] != 0)
         {
             resp["optype"] = "put_chess";
             resp["result"] = "false";
@@ -73,7 +91,7 @@ public:
         resp["uid"] = cur_uid;
         resp["row"] = row;
         resp["col"] = col;
-        resp["winner"] = winner_id;
+        resp["winner"] = (Json::UInt64)winner_id;
         return resp;
     }
 
@@ -114,7 +132,9 @@ public:
             resp["uid"] = uid;
             resp["row"] = -1;
             resp["col"] = -1;
-            resp["winner"] = uid == _black_id ? _white_id : _black_id;
+            resp["winner"] = (Json::UInt64)(uid == _black_id ? _white_id : _black_id);
+            Update_players_info(resp["winner"].asUInt64(), uid);
+            _room_statu = GAME_OVER;
         }
         _player_count--;
         // 广播掉线信息
@@ -150,7 +170,7 @@ public:
         }
         else if (req["optype"] == "chat")
         {
-            resp = Chess_handler(req);
+            resp = Chat_handler(req);
         }
         else
         {
@@ -166,19 +186,19 @@ public:
     // 根据应答进行广播
     void Boardcast(Json::Value &resp)
     {
-        //对相应信息进行序列化
+        // 对相应信息进行序列化
         std::string body;
-        Json_Util::Serialize(resp,body);
+        Json_Util::Serialize(resp, body);
 
-        //获取房间内所有用户的通信连接，并发送响应信息
+        // 获取房间内所有用户的通信连接，并发送响应信息
         auto white_conn = _online_manager->Get_conn_from_game_room(_white_id);
-        if(white_conn.get() != nullptr)
+        if (white_conn.get() != nullptr)
         {
             white_conn->send(body);
         }
- 
+
         auto black_conn = _online_manager->Get_conn_from_game_room(_black_id);
-        if(black_conn.get() != nullptr)
+        if (black_conn.get() != nullptr)
         {
             black_conn->send(body);
         }
@@ -189,7 +209,7 @@ public:
         return _room_id;
     }
 
-    room_statu Get_room_statu()
+    Room_statu Get_room_statu()
     {
         return _room_statu;
     }
@@ -274,11 +294,141 @@ private:
 
 private:
     uint64_t _room_id;
-    room_statu _room_statu;
+    Room_statu _room_statu;
     int _player_count;
-    uint64_t _white_id;
-    uint64_t _black_id;
+    uint64_t _white_id = 0;
+    uint64_t _black_id = 0;
     Table_user *_table_user;
     Online_manager *_online_manager;
     std::vector<std::vector<int>> _board;
+};
+
+using Room_ptr = std::shared_ptr<Room>;
+
+class Room_manager
+{
+public:
+    Room_manager(Table_user *table_user, Online_manager *online_manager)
+        : _next_rid(1), _table_user(table_user), _online_manager(online_manager)
+    {
+        DLOG("房间管理模块初始化完毕!");
+    }
+
+    // 为两个玩家创建房间
+    Room_ptr Create_room(uint64_t uid1, uint64_t uid2)
+    {
+        // 玩家在大厅里进行匹配，匹配成功之后创建房间
+        // 1.检查两位玩家是否都在大厅
+        if (_online_manager->Is_in_game_hall(uid1) == false)
+        {
+            DLOG("玩家id: %lu 不在大厅,创建房间失败!", uid1);
+            return Room_ptr();
+        }
+        if (_online_manager->Is_in_game_hall(uid2) == false)
+        {
+            DLOG("玩家id: %lu 不在大厅,创建房间失败!", uid2);
+            return Room_ptr();
+        }
+
+        std::unique_lock<std::mutex> lock(_mutex);
+        // 2.创建房间类
+        Room_ptr rp(new Room(_next_rid, _table_user, _online_manager));
+
+        // 3.房间内加入玩家信息
+        // 随机分配白黑棋
+        srand(time(nullptr)); // 设置随机数种子
+        if (rand() % 2)
+        {
+            rp->Add_black_id(uid1);
+            rp->Add_white_id(uid2);
+        }
+        else
+        {
+            rp->Add_black_id(uid2);
+            rp->Add_white_id(uid1);
+        }
+
+        // 4.管理房间的信息
+        _rooms.insert(std::make_pair(_next_rid, rp));
+        _uid_to_rid.insert(std::make_pair(uid1, _next_rid));
+        _uid_to_rid.insert(std::make_pair(uid2, _next_rid));
+
+        _next_rid++;
+        return rp;
+    }
+
+    // 通过房间id查找房间类指针
+    Room_ptr Get_room_by_rid(uint64_t rid)
+    {
+        std::unique_lock<std::mutex> lock(_mutex);
+        auto pos = _rooms.find(rid);
+        if (pos == _rooms.end())
+            return Room_ptr();
+        return pos->second;
+    }
+
+    // 通过玩家id查找房间类指针
+    Room_ptr Get_room_by_uid(uint64_t uid)
+    {
+        std::unique_lock<std::mutex> lock(_mutex);
+        // 先找房间id
+        auto it = _uid_to_rid.find(uid);
+        if (it == _uid_to_rid.end())
+            return Room_ptr();
+        uint64_t rid = it->second;
+        // 不能直接调用Get_room_by_rid，会形成锁套锁，变成死锁
+        auto pos = _rooms.find(rid);
+        if (pos == _rooms.end())
+            return Room_ptr();
+        return pos->second;
+    }
+
+    // 销毁房间类指针
+    void Remove_room(uint64_t rid)
+    {
+        // 因为房间指针使用的是shared_ptr智能指针，所以我们只需要将_rooms里的键值对移除
+        // shared_ptr的计数器会--，当计数器变为0时，智能指针会自动销毁
+
+        // 1.通过房间id查找房间类指针
+        Room_ptr rp = Get_room_by_rid(rid);
+        if (rp.get() == nullptr)
+            return;
+
+        std::unique_lock<std::mutex> lock(_mutex);
+        // 2.通过房间类指针移除_uid_to_rid中玩家id与房间id的对应关系
+        _uid_to_rid.erase(rp->Get_black_id());
+        _uid_to_rid.erase(rp->Get_white_id());
+
+        // 3.移除房间_rooms里的键值对
+        _rooms.erase(rid);
+    }
+
+    // 删除房间内的指定玩家，无玩家时销毁房间，玩家掉线时调用
+    void Remove_user_in_room(uint64_t uid)
+    {
+        // 1.通过玩家id查找房间类指针
+        Room_ptr rp = Get_room_by_uid(uid);
+        if (rp.get() == nullptr)
+            return;
+
+        // 2.处理房间内玩家的退出操作
+        rp->Player_exit_handler(uid);
+
+        // 3.无玩家时销毁房间
+        if (rp->Get_player_count() == 0)
+            Remove_room(rp->Get_room_id());
+    }
+
+    ~Room_manager()
+    {
+        DLOG("房间管理模块销毁完毕!");
+    }
+
+private:
+    uint64_t _next_rid; // 房间id计数器*
+    std::mutex _mutex;
+    Table_user *_table_user;
+    Online_manager *_online_manager;
+    std::unordered_map<uint64_t, Room_ptr> _rooms;      // 房间id和房间类指针的映射
+    std::unordered_map<uint64_t, uint64_t> _uid_to_rid; // 玩家id于房间id的对应
 };

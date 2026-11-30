@@ -101,6 +101,7 @@ int main()
     Table_user us(HOST, USER, PASSWORD, DBNAME, PORT);
     Online_manager om;
 
-    Room r(10,&us,&om);
+    Room_manager rm(&us,&om);
+    Room_ptr rp = rm.Create_room(10,20);
     return 0;
 }
