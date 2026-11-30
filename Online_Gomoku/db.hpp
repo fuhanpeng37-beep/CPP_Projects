@@ -1,3 +1,5 @@
+#pragma once
+
 #include <mutex>
 #include <cassert>
 #include "Util.hpp"
@@ -5,9 +7,9 @@
 #define INSERT_USER_SQL "insert user values(null,'%s',sha2('%s',256),1000,0,0);"
 #define LOGIN_USER_SQL "select id,score,total_count,win_count from user where username='%s' and password=sha2('%s',256);"
 #define SELECT_BY_NAME_USER_SQL "select id,score,total_count,win_count from user where username='%s';"
-#define SELECT_BY_ID_USER_SQL "select username,score,total_count,win_count from user where id=%ld;"
-#define UPDATE_WIN_USER_SQL "update user set score=score+100,total_count=total_count+1,win_count=win_count+1 where id=%ld;"
-#define UPDATE_LOSE_USER_SQL "update user set score=score-100,total_count=total_count+1 where id=%ld;"
+#define SELECT_BY_ID_USER_SQL "select username,score,total_count,win_count from user where id=%lu;"
+#define UPDATE_WIN_USER_SQL "update user set score=score+100,total_count=total_count+1,win_count=win_count+1 where id=%lu;"
+#define UPDATE_LOSE_USER_SQL "update user set score=score-100,total_count=total_count+1 where id=%lu;"
 
 // 封装user表的操作
 class Table_user
@@ -23,7 +25,8 @@ public:
         assert(_mysql != nullptr);
     }
 
-    bool Insert(Json::Value &user) // 注册新用户时插入数据
+    // 注册新用户时插入数据
+    bool Insert(Json::Value &user)
     {
         char sql[4096];
         sprintf(sql, INSERT_USER_SQL, user["username"].asCString(), user["password"].asCString());
@@ -36,7 +39,8 @@ public:
         return true;
     }
 
-    bool Login(Json::Value &user) // 登录验证，并返回用户信息
+    // 登录验证，并返回用户信息
+    bool Login(Json::Value &user)
     {
         char sql[4096];
         sprintf(sql, LOGIN_USER_SQL, user["username"].asCString(), user["password"].asCString());
@@ -71,7 +75,8 @@ public:
         return true;
     }
 
-    bool Select_by_name(const std::string &name, Json::Value &user) // 通过用户名返回用户信息
+    // 通过用户名返回用户信息
+    bool Select_by_name(const std::string &name, Json::Value &user)
     {
         char sql[4096];
         sprintf(sql, SELECT_BY_NAME_USER_SQL, name.c_str());
@@ -107,7 +112,8 @@ public:
         return true;
     }
 
-    bool Select_by_id(uint64_t id, Json::Value &user) // 通过用户id返回用户信息
+    // 通过用户id返回用户信息
+    bool Select_by_id(uint64_t id, Json::Value &user)
     {
         char sql[4096];
         sprintf(sql, SELECT_BY_ID_USER_SQL, id);
@@ -143,7 +149,8 @@ public:
         return true;
     }
 
-    bool Win(uint64_t id) // 获胜时，天梯分数增加，总场次增加，胜场增加
+    // 获胜时，天梯分数增加，总场次增加，胜场增加
+    bool Win(uint64_t id)
     {
         char sql[4096];
         sprintf(sql, UPDATE_WIN_USER_SQL, id);
@@ -153,7 +160,7 @@ public:
             DLOG("update win user info failed!");
             return false;
         }
-        if (mysql_affected_rows(_mysql) == 0)//正确执行语句之后，表格没有发生更新，即找不到该id
+        if (mysql_affected_rows(_mysql) == 0) // 正确执行语句之后，表格没有发生更新，即找不到该id
         {
             DLOG("win user not exist!");
             return false;
@@ -161,7 +168,8 @@ public:
         return true;
     }
 
-    bool Lose(uint64_t id) // 失败时，天梯分数减少，总场次增加，胜场不变
+    // 失败时，天梯分数减少，总场次增加，胜场不变
+    bool Lose(uint64_t id)
     {
         char sql[4096];
         sprintf(sql, UPDATE_LOSE_USER_SQL, id);
@@ -171,7 +179,7 @@ public:
             DLOG("update lose user info failed!");
             return false;
         }
-        if (mysql_affected_rows(_mysql) == 0)//正确执行语句之后，表格没有发生更新，即找不到该id
+        if (mysql_affected_rows(_mysql) == 0) // 正确执行语句之后，表格没有发生更新，即找不到该id
         {
             DLOG("lose user not exist!");
             return false;

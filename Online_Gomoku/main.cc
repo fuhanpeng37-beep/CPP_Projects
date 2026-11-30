@@ -2,6 +2,7 @@
 #include "Util.hpp"
 #include "db.hpp"
 #include "Online.hpp"
+#include "Room.hpp"
 
 #define HOST "127.0.0.1"
 #define USER "root"
@@ -64,11 +65,11 @@ void file_test()
 
 void db_test()
 {
-    Table_user us(HOST, USER, PASSWORD, DBNAME, PORT);
+    //Table_user us(HOST, USER, PASSWORD, DBNAME, PORT);
     Json::Value user;
     //user["username"] = "小马";
     //user["password"] = "123223";
-    us.Lose(3);
+    //us.Lose(3);
     // if(us.Select_by_name("小马",user))
     // {
     //     std::string body;
@@ -97,6 +98,9 @@ void online_test()
 
 int main()
 {
-    online_test();
+    Table_user us(HOST, USER, PASSWORD, DBNAME, PORT);
+    Online_manager om;
+
+    Room r(10,&us,&om);
     return 0;
 }
