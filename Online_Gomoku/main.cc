@@ -3,6 +3,7 @@
 #include "db.hpp"
 #include "Online.hpp"
 #include "Room.hpp"
+#include "Session.hpp"
 
 #define HOST "127.0.0.1"
 #define USER "root"
