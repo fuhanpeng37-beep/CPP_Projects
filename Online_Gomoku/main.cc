@@ -4,6 +4,7 @@
 #include "Online.hpp"
 #include "Room.hpp"
 #include "Session.hpp"
+#include "Match.hpp"
 
 #define HOST "127.0.0.1"
 #define USER "root"
@@ -104,5 +105,6 @@ int main()
 
     Room_manager rm(&us,&om);
     Room_ptr rp = rm.Create_room(10,20);
+    Match_manager(&us,&om,&rm);
     return 0;
 }
