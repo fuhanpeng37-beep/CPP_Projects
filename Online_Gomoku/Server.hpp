@@ -53,21 +53,141 @@ public:
     }
 
 private:
-    void http_callback(websocketpp::connection_hdl hdl)
+    // 静态文件处理
+    void file_handler(wsserver_t::connection_ptr &conn)
     {
-        wsserver_t::connection_ptr connect = _wsserver.get_con_from_hdl(hdl); // 获取connect连接指针
-        websocketpp::http::parser::request req = connect->get_request();      // 获取客户端请求
-        // std::cout << "body = " << req.get_body() << std::endl;              // 获取请求正文
-        std::string method = req.get_method(); // 获取请求类型
-        std::string uri = req.get_uri();       // 获取请求uri
-        if(uri == "/")
+        websocketpp::http::parser::request req = conn->get_request(); // 获取客户端请求
+        std::string method = req.get_method();                        // 获取请求类型
+        std::string uri = req.get_uri();                              // 获取请求uri
+        if (uri.back() == '/')
             uri += "index.html";
         std::string pathname = _web_root + uri;
         std::string body;
-        File_Util::Read(pathname, body);
-        connect->set_body(body); // 设置应答正文
-        // connect->append_header("Content-Type", "text/html");     // 设置应答数据类型
-        connect->set_status(websocketpp::http::status_code::ok); // 设置应答状态码
+        bool ret = File_Util::Read(pathname, body);
+        if (ret) // 如果文件存在
+        {
+            conn->set_body(body); // 设置应答正文
+            // connect->append_header("Content-Type", "text/html");     // 设置应答数据类型
+            conn->set_status(websocketpp::http::status_code::ok); // 设置应答状态码
+        }
+        else // 文件不存在返回404界面
+        {
+            pathname = _web_root + "/404.html";
+            File_Util::Read(pathname, body);
+            conn->set_body(body);                                        // 设置应答正文
+            conn->set_status(websocketpp::http::status_code::not_found); // 设置应答状态码
+        }
+    }
+
+    void http_resp(wsserver_t::connection_ptr &conn, bool result, const std::string &reason,
+                   websocketpp::http::status_code::value code)
+    {
+        Json::Value resp;
+        resp["result"] = result;
+        resp["reason"] = reason;
+        std::string body;
+        Json_Util::Serialize(resp, body);
+        conn->set_body(body);
+        conn->append_header("Content-Type", "application/json");
+        conn->set_status(code);
+    }
+
+    // 用户登录处理
+    void login_handler(wsserver_t::connection_ptr &conn)
+    {
+        // 1.获取请求正文
+        std::string req_body = conn->get_request_body();
+
+        // 2.对正文进行反序列化，获取用户名和密码
+        Json::Value info;
+        bool ret = Json_Util::Unserialize(req_body, info);
+        if (!ret)
+        {
+            DLOG("反序列化登录信息失败");
+            return http_resp(conn, false, "请求的正文格式错误!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 3.判断用户名和密码是否为空
+        if (info["username"].isNull() || info["password"].isNull())
+        {
+            DLOG("用户输入用户名或密码不完整");
+            return http_resp(conn, false, "请输入用户名/密码!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 4.在数据库进行用户登录验证操作
+        if (!_table_user.Login(info))
+        {
+            DLOG("用户名密码错误");
+            return http_resp(conn, false, "用户名密码错误!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 5.登录验证成功之后，为用户创建session
+        uint64_t uid = info["id"].asUInt64();
+        session_ptr ssp = _session_manager.Create_session(uid, LOGIN);
+        if (ssp.get() == nullptr)
+        {
+            DLOG("创建会话失败");
+            return http_resp(conn, false, "创建会话失败!", websocketpp::http::status_code::internal_server_error);
+        }
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(),SESSION_TIMEOUT);
+        std::string cookie_ssid =
+            "SSID=" + std::to_string(ssp->Get_ssid()) + "; Path=/; HttpOnly; SameSite=Lax";
+        conn->append_header("Set-Cookie", cookie_ssid);
+        return http_resp(conn, true, "登录成功!", websocketpp::http::status_code::ok);
+    }
+
+    // 用户注册处理
+    void register_handler(wsserver_t::connection_ptr &conn)
+    {
+        // 1.获取请求正文
+        std::string req_body = conn->get_request_body();
+
+        // 2.对正文进行反序列化，获取用户名和密码
+        Json::Value info;
+        bool ret = Json_Util::Unserialize(req_body, info);
+        if (!ret)
+        {
+            DLOG("反序列化注册信息失败");
+            return http_resp(conn, false, "请求的正文格式错误!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 3.判断用户名和密码是否为空
+        if (info["username"].isNull() || info["password"].isNull())
+        {
+            DLOG("用户输入用户名或密码不完整");
+            return http_resp(conn, false, "请输入用户名/密码!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 4.在数据库进行插入操作
+        if (!_table_user.Insert(info))
+        {
+            DLOG("数据库插入数据失败,用户名被占用");
+            return http_resp(conn, false, "用户名已被占用!", websocketpp::http::status_code::bad_request);
+        }
+
+        return http_resp(conn, true, "注册用户成功!", websocketpp::http::status_code::ok);
+    }
+
+    // 获取用户信息处理
+    void info_handler(wsserver_t::connection_ptr &conn)
+    {
+    }
+
+    void http_callback(websocketpp::connection_hdl hdl)
+    {
+        wsserver_t::connection_ptr conn = _wsserver.get_con_from_hdl(hdl); // 获取connect连接指针
+        websocketpp::http::parser::request req = conn->get_request();      // 获取客户端请求
+        std::string body = req.get_body();                                 // 获取请求正文
+        std::string method = req.get_method();                             // 获取请求类型
+        std::string uri = req.get_uri();                                   // 获取请求uri
+        if ((method == "post" || method == "POST") && uri == "/Login")
+            return login_handler(conn);
+        else if ((method == "post" || method == "POST") && uri == "/Register")
+            return register_handler(conn);
+        else if ((method == "get" || method == "GET") && uri == "/Info")
+            return info_handler(conn);
+        else
+            return file_handler(conn);
     }
 
     void ws_open_callback(websocketpp::connection_hdl hdl)

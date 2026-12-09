@@ -66,9 +66,9 @@ a { color: #b9df8a; text-decoration: none; }
     <h1>欢迎回来</h1>
     <p class="subtitle">登录账号，继续你的五子棋对战</p>
 
-    <form id="loginForm" action = "/Login" method="get ">
+    <form id="loginForm" action="/Login" method="post">
         <label for="username">用户名</label>
-        <input id="username" name="username" type="text" 
+        <input id="username" name="username" type="text"
                placeholder="请输入用户名"
                autocomplete="username" required>
 
@@ -78,7 +78,6 @@ a { color: #b9df8a; text-decoration: none; }
                autocomplete="current-password" required>
 
         <button type="submit">登录</button>
-        <p id="error" role="status"></p>
     </form>
 
     <div class="links">
@@ -87,6 +86,47 @@ a { color: #b9df8a; text-decoration: none; }
     <a class="back" href="/">返回首页</a>
 </div>
 
+<script>
+document.getElementById('loginForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
 
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+
+    if (!username || !password) {
+        alert('请输入用户名和密码！');
+        return;
+    }
+
+    const button = this.querySelector('button');
+    button.disabled = true;
+
+    try {
+        const response = await fetch('/Login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({username, password})
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || data.result !== true) {
+            alert(data.reason || '登录失败！');
+            return;
+        }
+
+        alert(data.reason || '登录成功！');
+        location.href = '/index.html';
+
+    } catch (err) {
+        alert('登录请求失败，请检查服务器或响应格式！');
+    } finally {
+        button.disabled = false;
+    }
+});
+</script>
 </body>
 </html>

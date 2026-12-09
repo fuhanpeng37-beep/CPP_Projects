@@ -1,0 +1,215 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人信息 - 五子棋</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #101b1a;
+    color: #f5f5ef;
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+nav {
+    padding: 24px 8%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+a {
+    color: #b9df8a;
+    text-decoration: none;
+}
+.logo {
+    font-size: 23px;
+    font-weight: bold;
+}
+main {
+    max-width: 640px;
+    margin: 48px auto;
+    padding: 0 20px;
+}
+.card {
+    background: #1b2a27;
+    border: 1px solid #35463f;
+    border-radius: 16px;
+    padding: 32px;
+}
+h1 {
+    margin: 0 0 8px;
+}
+.muted {
+    color: #a4b4aa;
+}
+dl {
+    margin: 28px 0;
+}
+dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid #35463f;
+}
+dt {
+    color: #a4b4aa;
+}
+dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-align: right;
+    font-weight: bold;
+}
+.btn {
+    display: inline-block;
+    background: #b9df8a;
+    color: #142019;
+    padding: 13px 24px;
+    border-radius: 9px;
+    font-weight: bold;
+}
+.actions {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+</style>
+</head>
+
+<body>
+
+<nav>
+    <a class="logo" href="/index.html">● 五子棋 ONLINE</a>
+    <a href="/index.html">返回首页</a>
+</nav>
+
+<main>
+    <section class="card">
+
+        <h1>个人信息</h1>
+        <p class="muted" id="status" role="status">
+            正在加载用户信息…
+        </p>
+
+        <dl id="details" hidden>
+            <div>
+                <dt>用户 ID</dt>
+                <dd id="id"></dd>
+            </div>
+
+            <div>
+                <dt>用户名</dt>
+                <dd id="username"></dd>
+            </div>
+
+            <div>
+                <dt>积分</dt>
+                <dd id="score"></dd>
+            </div>
+
+            <div>
+                <dt>总场次</dt>
+                <dd id="total_count"></dd>
+            </div>
+
+            <div>
+                <dt>胜场数</dt>
+                <dd id="win_count"></dd>
+            </div>
+
+            <div>
+                <dt>胜率</dt>
+                <dd id="rate"></dd>
+            </div>
+        </dl>
+
+        <div class="actions">
+            <a class="btn" href="/game_hall.html">进入大厅</a>
+            <a href="/index.html">返回首页</a>
+        </div>
+
+    </section>
+</main>
+
+<script>
+(async function() {
+    const status = document.getElementById('status');
+
+    try {
+        // 1. 向服务器请求个人信息
+        const response = await fetch('/Info', {
+            headers: {
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+
+        // 2. 判断用户是否登录
+        if (response.status === 401 ||
+            response.status === 403) {
+
+            alert('请先登录！');
+            location.href = '/login.html';
+            return;
+        }
+
+        // 3. 反序列化服务器响应
+        const user = await response.json();
+
+        if (!response.ok || user.result === false) {
+            alert(user.reason || '获取个人信息失败！');
+            status.textContent = '无法获取个人信息';
+            return;
+        }
+
+        if (typeof user.username !== 'string')
+            throw new Error('Invalid user data');
+
+        // 4. 显示用户信息
+        for (const key of [
+            'id',
+            'username',
+            'score',
+            'total_count',
+            'win_count'
+        ]) {
+            document.getElementById(key).textContent =
+                user[key] ?? '—';
+        }
+
+        // 5. 计算胜率
+        const total = Number(user.total_count);
+        const wins = Number(user.win_count);
+
+        document.getElementById('rate').textContent =
+            user.total_count == null ||
+            user.win_count == null ||
+            !Number.isFinite(total) ||
+            !Number.isFinite(wins)
+            ? '—'
+            : total > 0
+                ? (wins / total * 100).toFixed(1) + '%'
+                : '0.0%';
+
+        // 6. 显示个人信息
+        document.getElementById('details').hidden = false;
+        status.textContent = '你的账号与对战数据';
+
+    } catch (err) {
+        status.textContent = '加载失败';
+        alert('获取个人信息失败，请检查服务器接口！');
+    }
+})();
+</script>
+
+</body>
+</html>

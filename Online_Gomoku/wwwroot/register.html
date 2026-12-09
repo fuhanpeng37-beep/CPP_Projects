@@ -81,7 +81,6 @@ a { color: #b9df8a; text-decoration: none; }
                autocomplete="new-password" required>
 
         <button type="submit">注册账号</button>
-        <p id="error" role="status"></p>
     </form>
 
     <div class="links">
@@ -90,26 +89,64 @@ a { color: #b9df8a; text-decoration: none; }
     <a class="back" href="/">返回首页</a>
 </div>
 
+
 <script>
 document.getElementById("registerForm")
-    .addEventListener("submit", function(e) {
+    .addEventListener("submit", async function(e) {
         e.preventDefault();
 
+        // 1. 获取用户输入
+        const username =
+            document.getElementById("username").value.trim();
         const password =
             document.getElementById("password").value;
         const confirm =
             document.getElementById("confirm").value;
-        const error = document.getElementById("error");
 
-        if (password !== confirm) {
-            error.textContent = "两次输入的密码不一致！";
+        // 2. 检查用户输入
+        if (!username || !password) {
+            alert("请输入用户名和密码！");
             return;
         }
 
-        // TODO: 接入 C++ HTTP 注册接口
-        error.textContent =
-            "注册接口尚未接入，请先实现服务端注册功能。";
+        if (password !== confirm) {
+            alert("两次输入的密码不一致！");
+            return;
+        }
+
+        // 3. 构造注册请求
+        const data = {
+            username: username,
+            password: password
+        };
+
+        try {
+            // 4. 发送HTTP请求
+            const response = await fetch("/Register", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(data)
+            });
+
+            // 5. 解析服务器响应
+            const resp = await response.json();
+
+            // 6. 判断注册结果
+            if (response.ok && resp.result === true) {
+                alert(resp.reason);
+                window.location.href = "/login.html";
+            } else {
+                alert(resp.reason || "注册失败！");
+            }
+
+        } catch (err) {
+            alert("请求失败，请检查服务器连接！");
+            console.error(err);
+        }
     });
 </script>
+
 </body>
 </html>

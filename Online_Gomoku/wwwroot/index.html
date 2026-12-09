@@ -72,8 +72,12 @@ p { color: #aebcb6; line-height: 1.9; }
     transform: translate(-50%, -50%);
     box-shadow: 1px 3px 5px #0005;
 }
-.black { background: radial-gradient(circle at 30% 25%, #555, #080808); }
-.white { background: radial-gradient(circle at 30% 25%, #fff, #c9c9c9); }
+.black {
+    background: radial-gradient(circle at 30% 25%, #555, #080808);
+}
+.white {
+    background: radial-gradient(circle at 30% 25%, #fff, #c9c9c9);
+}
 footer {
     text-align: center;
     padding: 35px;
@@ -89,9 +93,11 @@ footer {
 </style>
 </head>
 <body>
+
 <nav>
     <div class="logo">● <span>五子棋</span> ONLINE</div>
-    <div class="nav-actions">
+
+    <div class="nav-actions" id="navActions">
         <a class="btn outline" href="/login.html">登录</a>
         <a class="btn primary" href="/register.html">注册</a>
     </div>
@@ -105,9 +111,13 @@ footer {
             欢迎来到在线五子棋对战平台。<br>
             与好友切磋棋艺，享受策略与智慧的较量。
         </p>
+
         <div class="hero-actions">
-            <a href="/login.html" class="btn primary">开始对战</a>
-            <a href="/register.html" class="btn outline">创建账号</a>
+            <a href="/game_hall.html" id="hallLink"
+               class="btn primary">进入大厅</a>
+
+            <a href="/register.html" id="createAccount"
+               class="btn outline">创建账号</a>
         </div>
     </div>
 
@@ -117,6 +127,7 @@ footer {
 <footer>© 2026 五子棋在线对战平台</footer>
 
 <script>
+// 1. 生成首页展示棋盘
 const pieces = [
     [7,7,"black"], [7,8,"white"],
     [8,7,"black"], [6,8,"white"],
@@ -126,13 +137,73 @@ const pieces = [
 ];
 
 const board = document.getElementById("board");
+
 pieces.forEach(([x,y,color]) => {
     const piece = document.createElement("div");
+
     piece.className = "piece " + color;
     piece.style.left = (x / 14 * 100) + "%";
     piece.style.top = (y / 14 * 100) + "%";
+
     board.appendChild(piece);
 });
+
+// 2. 向服务器查询当前登录用户
+const userReady = (async () => {
+    try {
+        const response = await fetch('/Info', {
+            headers: {
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+
+        if (!response.ok)
+            return false;
+
+        const user = await response.json();
+
+        if (user.result === false ||
+            typeof user.username !== 'string' ||
+            !user.username)
+            return false;
+
+        // 3. 创建用户名链接
+        const link = document.createElement('a');
+
+        link.className = 'btn outline';
+        link.href = '/Info';
+        link.textContent = user.username;
+
+        // 4. 将登录和注册按钮替换为用户名
+        document.getElementById('navActions')
+                .replaceChildren(link);
+
+        // 隐藏创建账号按钮
+        document.getElementById('createAccount').hidden = true;
+        document.getElementById('createAccount').style.display = 'none';
+
+        return true;
+
+    } catch (err) {
+        return false;
+    }
+})();
+
+// 5. 进入游戏大厅
+document.getElementById('hallLink')
+    .addEventListener('click', async e => {
+        e.preventDefault();
+
+        if (await userReady) {
+            location.href = '/game_hall.html';
+        } else {
+            alert('请先登录！');
+            location.href = '/login.html';
+        }
+    });
 </script>
+
 </body>
 </html>
