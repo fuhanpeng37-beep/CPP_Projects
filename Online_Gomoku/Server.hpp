@@ -129,7 +129,7 @@ private:
             DLOG("创建会话失败");
             return http_resp(conn, false, "创建会话失败!", websocketpp::http::status_code::internal_server_error);
         }
-        _session_manager.Set_session_expire_time(ssp->Get_ssid(),SESSION_TIMEOUT);
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_TIMEOUT);
         std::string cookie_ssid =
             "SSID=" + std::to_string(ssp->Get_ssid()) + "; Path=/; HttpOnly; SameSite=Lax";
         conn->append_header("Set-Cookie", cookie_ssid);
@@ -168,9 +168,74 @@ private:
         return http_resp(conn, true, "注册用户成功!", websocketpp::http::status_code::ok);
     }
 
+    bool Get_cookie_val(const std::string &cookie_str, const std::string &key, std::string &val)
+    {
+        // SSID=""; Path=/; HttpOnly; SameSite=Lax"
+        // 1.先以"; "为分割符获取每一组键值对
+        std::vector<std::string> cookie_arr;
+        String_Util::Split(cookie_str, "; ", cookie_arr);
+
+        // 2.再以"="为分割符获取键和值
+        for (auto &str : cookie_arr)
+        {
+            std::vector<std::string> arr;
+            String_Util::Split(str, "=", arr);
+            if(arr.size()!=2)
+                continue;
+            if(arr[0] == key)
+            {
+                val = arr[1];
+                return true;
+            }
+        }
+        return false;
+    }
+
     // 获取用户信息处理
     void info_handler(wsserver_t::connection_ptr &conn)
     {
+        // 1.获取请求信息中的cookie
+        std::string cookie_str = conn->get_request_header("Cookie");
+        if (cookie_str.empty())
+        {
+            DLOG("找不到cookie信息");
+            return http_resp(conn, false, "找不到cookie信息,请重新登录!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 2.从cookie中获取ssid
+        std::string ssid_str;
+        bool ret = Get_cookie_val(cookie_str, "SSID", ssid_str);
+        if (!ret)
+        {
+            DLOG("找不到ssid信息");
+            return http_resp(conn, false, "找不到ssid信息,请重新登录!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 3.通过ssid获取session指针，再通过session指针获取用户id
+        session_ptr ssp = _session_manager.Get_session_ptr(std::stol(ssid_str));
+        if (ssp.get() == nullptr)
+        {
+            DLOG("找不到session_ptr信息");
+            return http_resp(conn, false, "用户信息已过期,请重新登录!", websocketpp::http::status_code::bad_request);
+        }
+        uint64_t uid = ssp->Get_uid();
+
+        // 4.通过用户id从数据库中获取用户信息
+        Json::Value info;
+        ret = _table_user.Select_by_id(uid, info);
+        if (!ret)
+        {
+            DLOG("找不到用户信息");
+            return http_resp(conn, false, "找不到用户信息,请重新登录!", websocketpp::http::status_code::bad_request);
+        }
+
+        // 5.返回用户信息，并刷新session的过期时间
+        std::string body;
+        Json_Util::Serialize(info, body);
+        conn->set_body(body);
+        conn->set_status(websocketpp::http::status_code::ok);
+        conn->append_header("Content-Type", "application/json");
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_TIMEOUT);
     }
 
     void http_callback(websocketpp::connection_hdl hdl)

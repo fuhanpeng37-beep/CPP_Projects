@@ -1,7 +1,7 @@
 #pragma once
 
 #define SESSION_FOREVER -1
-#define SESSION_TIMEOUT 30000 
+#define SESSION_TIMEOUT 30000000
 
 #include "Logger.hpp"
 #include <iostream>

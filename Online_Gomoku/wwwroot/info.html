@@ -153,21 +153,17 @@ dd {
             cache: 'no-store'
         });
 
-        // 2. 判断用户是否登录
-        if (response.status === 401 ||
-            response.status === 403) {
-
-            alert('请先登录！');
-            location.href = '/login.html';
-            return;
-        }
-
-        // 3. 反序列化服务器响应
+        // 2. 读取接口返回的用户信息或错误原因
         const user = await response.json();
 
         if (!response.ok || user.result === false) {
-            alert(user.reason || '获取个人信息失败！');
-            status.textContent = '无法获取个人信息';
+            const reason = user.reason || '获取个人信息失败！';
+            status.textContent = reason;
+            alert(reason);
+            // 当前 /Info 使用 400 表示 Cookie、Session 或用户信息无效。
+            if ([400, 401, 403].includes(response.status)) {
+                location.replace('/login.html');
+            }
             return;
         }
 
