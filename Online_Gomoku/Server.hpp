@@ -53,7 +53,8 @@ public:
     }
 
 private:
-    // 静态文件处理
+    // http
+    //  静态文件处理
     void file_handler(wsserver_t::connection_ptr &conn)
     {
         websocketpp::http::parser::request req = conn->get_request(); // 获取客户端请求
@@ -180,9 +181,9 @@ private:
         {
             std::vector<std::string> arr;
             String_Util::Split(str, "=", arr);
-            if(arr.size()!=2)
+            if (arr.size() != 2)
                 continue;
-            if(arr[0] == key)
+            if (arr[0] == key)
             {
                 val = arr[1];
                 return true;
@@ -238,6 +239,141 @@ private:
         _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_TIMEOUT);
     }
 
+private:
+    // websocket
+    void ws_resp(wsserver_t::connection_ptr &conn, const std::string &optype,
+                 bool result, const std::string &reason)
+    {
+        Json::Value resp;
+        resp["optype"] = optype;
+        resp["result"] = result;
+        resp["reason"] = reason;
+        std::string body;
+        Json_Util::Serialize(resp, body);
+        conn->send(body);
+    }
+
+    session_ptr Get_session_ptr_by_cookie(wsserver_t::connection_ptr &conn)
+    {
+        //  获取请求信息中的cookie
+        std::string cookie_str = conn->get_request_header("Cookie");
+        if (cookie_str.empty())
+        {
+            DLOG("找不到cookie信息");
+            ws_resp(conn, "hall_ready", false, "找不到cookie信息,请重新登录!");
+            return session_ptr();
+        }
+
+        // 从cookie中获取ssid
+        std::string ssid_str;
+        bool ret = Get_cookie_val(cookie_str, "SSID", ssid_str);
+        if (!ret)
+        {
+            DLOG("找不到ssid信息");
+            ws_resp(conn, "hall_ready", false, "找不到ssid信息,请重新登录!");
+            return session_ptr();
+        }
+
+        // 通过ssid获取session指针，再通过session指针获取用户id
+        session_ptr ssp = _session_manager.Get_session_ptr(std::stol(ssid_str));
+        if (ssp.get() == nullptr)
+        {
+            DLOG("找不到session_ptr信息");
+            ws_resp(conn, "hall_ready", false, "用户信息已过期,请重新登录!");
+            return session_ptr();
+        }
+        return ssp;
+    }
+
+    void wsopen_game_hall(wsserver_t::connection_ptr &conn)
+    {
+        // 1.登录验证，判断当前用户是否成功登录
+        session_ptr ssp = Get_session_ptr_by_cookie(conn);
+        if (ssp.get() == nullptr)
+            return;
+
+        // 2.判断当前客户端是否重复登录，即是否顶号
+        if (_online_manager.Is_in_game_hall(ssp->Get_uid()) ||
+            _online_manager.Is_in_game_room(ssp->Get_uid()))
+        {
+            DLOG("该账号已登录");
+            return ws_resp(conn, "hall_ready", false, "该账号已登录!");
+        }
+
+        // 3.将当前客户端连接加入游戏大厅
+        _online_manager.Enter_game_hall(ssp->Get_uid(), conn);
+
+        // 4.给客户端响应连接游戏大厅成功
+        ws_resp(conn, "hall_ready", true, "进入游戏大厅成功!");
+
+        // 5.将session的过期时间设置为永久
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_FOREVER);
+    }
+
+    void wsclose_game_hall(wsserver_t::connection_ptr &conn)
+    {
+        // 1.获取当前用户的session指针
+        session_ptr ssp = Get_session_ptr_by_cookie(conn);
+        if (ssp.get() == nullptr)
+            return;
+
+        // 2.将用户从游戏大厅中移除
+        _online_manager.Exit_game_hall(ssp->Get_uid());
+
+        // 3.将session的过期时间设置为默认
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_TIMEOUT);
+    }
+
+    void wsmsg_game_hall(wsserver_t::connection_ptr &conn, wsserver_t::message_ptr &msg)
+    {
+        // 1.获取当前用户的session指针
+        session_ptr ssp = Get_session_ptr_by_cookie(conn);
+        if (ssp.get() == nullptr)
+            return;
+
+        // 2.获取请求信息
+        std::string req_body = msg->get_payload();
+        Json::Value req_json;
+        int ret = Json_Util::Unserialize(req_body, req_json);
+        if (!ret)
+        {
+            DLOG("请求信息解析失败!");
+            return ws_resp(conn, "unknow", false, "请求信息解析失败!");
+        }
+
+        // 3.处理请求
+        // 处理开始匹配请求
+        if (!req_json["optype"].isNull() && req_json["optype"].asString() == "match_start")
+        {
+            _match_manager.Add(ssp->Get_uid());
+            return ws_resp(conn, "match_start", true, "成功进入匹配队列!");
+        }
+        // 处理停止匹配请求
+        else if (!req_json["optype"].isNull() && req_json["optype"].asString() == "match_stop")
+        {
+            _match_manager.Remove(ssp->Get_uid());
+            return ws_resp(conn, "match_stop", true, "匹配停止!");
+        }
+        // 处理其他请求
+        else
+        {
+            return ws_resp(conn, "unknow", false, "未知通信请求!");
+        }
+    }
+
+    void wsopen_game_room(wsserver_t::connection_ptr &conn)
+    {
+    }
+
+    void wsclose_game_room(wsserver_t::connection_ptr &conn)
+    {
+    }
+
+    void wsmsg_game_room(wsserver_t::connection_ptr &conn, wsserver_t::message_ptr &msg)
+    {
+    }
+
+private:
     void http_callback(websocketpp::connection_hdl hdl)
     {
         wsserver_t::connection_ptr conn = _wsserver.get_con_from_hdl(hdl); // 获取connect连接指针
@@ -255,16 +391,52 @@ private:
             return file_handler(conn);
     }
 
+    // websocket长连接建立之后的处理函数
     void ws_open_callback(websocketpp::connection_hdl hdl)
     {
+        wsserver_t::connection_ptr conn = _wsserver.get_con_from_hdl(hdl); // 获取connect连接指针
+        websocketpp::http::parser::request req = conn->get_request();      // 获取客户端请求
+        std::string uri = req.get_uri();
+        if (uri == "/hall") // 游戏大厅的长连接
+        {
+            return wsopen_game_hall(conn);
+        }
+        else if (uri == "/room") // 游戏房间的长连接
+        {
+            return wsopen_game_room(conn);
+        }
     }
 
+    // websocket长连接关闭之前的处理函数
     void ws_close_callback(websocketpp::connection_hdl hdl)
     {
+        wsserver_t::connection_ptr conn = _wsserver.get_con_from_hdl(hdl); // 获取connect连接指针
+        websocketpp::http::parser::request req = conn->get_request();      // 获取客户端请求
+        std::string uri = req.get_uri();
+        if (uri == "/hall") // 游戏大厅的长连接
+        {
+            return wsclose_game_hall(conn);
+        }
+        else if (uri == "/room") // 游戏房间的长连接
+        {
+            return wsclose_game_room(conn);
+        }
     }
 
+    // websocket长连接通信处理函数
     void ws_msg_callback(websocketpp::connection_hdl hdl, wsserver_t::message_ptr msg)
     {
+        wsserver_t::connection_ptr conn = _wsserver.get_con_from_hdl(hdl); // 获取connect连接指针
+        websocketpp::http::parser::request req = conn->get_request();      // 获取客户端请求
+        std::string uri = req.get_uri();
+        if (uri == "/hall") // 游戏大厅的长连接
+        {
+            return wsmsg_game_hall(conn, msg);
+        }
+        else if (uri == "/room") // 游戏房间的长连接
+        {
+            return wsmsg_game_room(conn, msg);
+        }
     }
 
 private:
