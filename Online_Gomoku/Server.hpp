@@ -105,30 +105,42 @@ private:
         if (!ret)
         {
             DLOG("反序列化登录信息失败");
-            return http_resp(conn, false, "请求的正文格式错误!", websocketpp::http::status_code::bad_request);
+            return http_resp(conn, false, "请求的正文格式错误!",
+                             websocketpp::http::status_code::bad_request);
         }
 
         // 3.判断用户名和密码是否为空
         if (info["username"].isNull() || info["password"].isNull())
         {
             DLOG("用户输入用户名或密码不完整");
-            return http_resp(conn, false, "请输入用户名/密码!", websocketpp::http::status_code::bad_request);
+            return http_resp(conn, false, "请输入用户名/密码!",
+                             websocketpp::http::status_code::bad_request);
         }
 
         // 4.在数据库进行用户登录验证操作
         if (!_table_user.Login(info))
         {
             DLOG("用户名密码错误");
-            return http_resp(conn, false, "用户名密码错误!", websocketpp::http::status_code::bad_request);
+            return http_resp(conn, false, "用户名密码错误!",
+                             websocketpp::http::status_code::bad_request);
         }
 
-        // 5.登录验证成功之后，为用户创建session
+        // 5.判断该用户是否在线
         uint64_t uid = info["id"].asUInt64();
+        if (_online_manager.Is_in_game_hall(uid) ||
+            _online_manager.Is_in_game_room(uid))
+        {
+            return http_resp(conn, false, "该账号已在线，请勿重复登录!",
+                             websocketpp::http::status_code::bad_request);
+        }
+
+        // 6.登录验证成功之后，为用户创建session
         session_ptr ssp = _session_manager.Create_session(uid, LOGIN);
         if (ssp.get() == nullptr)
         {
             DLOG("创建会话失败");
-            return http_resp(conn, false, "创建会话失败!", websocketpp::http::status_code::internal_server_error);
+            return http_resp(conn, false, "创建会话失败!",
+                             websocketpp::http::status_code::internal_server_error);
         }
         _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_TIMEOUT);
         std::string cookie_ssid =
@@ -363,14 +375,91 @@ private:
 
     void wsopen_game_room(wsserver_t::connection_ptr &conn)
     {
+        // 1.获取当前用户的session指针
+        session_ptr ssp = Get_session_ptr_by_cookie(conn);
+        if (ssp.get() == nullptr)
+            return;
+
+        // 2.判断当前客户端是否重复登录，即是否顶号
+        if (_online_manager.Is_in_game_hall(ssp->Get_uid()) ||
+            _online_manager.Is_in_game_room(ssp->Get_uid()))
+        {
+            DLOG("该账号已登录");
+            return ws_resp(conn, "room_ready", false, "该账号已登录!");
+        }
+
+        // 3.判断是否已经为当前用户创建了房间
+        Room_ptr rp = _room_manager.Get_room_by_uid(ssp->Get_uid());
+        if (rp.get() == nullptr)
+        {
+            DLOG("找不到该玩家的房间信息!");
+            return ws_resp(conn, "room_ready", false, "找不到你的房间信息!");
+        }
+
+        // 4.将当前用户添加到游戏房间
+        _online_manager.Enter_game_room(ssp->Get_uid(), conn);
+
+        // 5.将session的过期时间设置为永久
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_FOREVER);
+
+        // 6.准备房间的基础信息并返回客户端房间准备完毕
+        Json::Value resp;
+        resp["optype"] = "room_ready";
+        resp["result"] = true;
+        resp["reason"] = "游戏房间准备完毕";
+        resp["room_id"] = (Json::UInt64)rp->Get_room_id();
+        resp["uid"] = (Json::UInt64)ssp->Get_uid();
+        resp["white_id"] = (Json::UInt64)rp->Get_white_id();
+        resp["black_id"] = (Json::UInt64)rp->Get_black_id();
+        std::string body;
+        Json_Util::Serialize(resp, body);
+        conn->send(body);
     }
 
     void wsclose_game_room(wsserver_t::connection_ptr &conn)
     {
+        // 1.获取当前用户的session指针
+        session_ptr ssp = Get_session_ptr_by_cookie(conn);
+        if (ssp.get() == nullptr)
+            return;
+
+        // 2.将用户从在线管理中删除
+        _online_manager.Exit_game_room(ssp->Get_uid());
+
+        // 3.将session的过期时间设置为默认
+        _session_manager.Set_session_expire_time(ssp->Get_ssid(), SESSION_TIMEOUT);
+
+        // 4.将用户从房间管理中移除，房间内所有玩家退出则销毁房间
+        _room_manager.Remove_user_in_room(ssp->Get_uid());
     }
 
     void wsmsg_game_room(wsserver_t::connection_ptr &conn, wsserver_t::message_ptr &msg)
     {
+        // 1.获取当前用户的session指针
+        session_ptr ssp = Get_session_ptr_by_cookie(conn);
+        if (ssp.get() == nullptr)
+            return;
+
+        // 2.判断是否已经为当前用户创建了房间
+        Room_ptr rp = _room_manager.Get_room_by_uid(ssp->Get_uid());
+        if (rp.get() == nullptr)
+        {
+            DLOG("找不到该玩家的房间信息!");
+            return ws_resp(conn, "unknow", false, "找不到你的房间信息!");
+        }
+
+        // 3.获取请求信息
+        std::string req_body = msg->get_payload();
+        Json::Value req_json;
+        int ret = Json_Util::Unserialize(req_body, req_json);
+        if (!ret)
+        {
+            DLOG("请求信息解析失败!");
+            return ws_resp(conn, "unknow", false, "请求信息解析失败!");
+        }
+
+        //4.通过房间模块进行消息处理
+        return rp->Request_handler(req_json);
     }
 
 private:

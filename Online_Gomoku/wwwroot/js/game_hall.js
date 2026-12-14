@@ -1,23 +1,102 @@
 'use strict';
+
 const $ = id => document.getElementById(id);
-let socket, matching = false, ready = false, pending = false;
-function status(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
-function render() {
-    $('match-button').disabled = !ready || pending;
-    $('match-button').textContent = pending ? '正在处理…' : !ready ? '等待大厅就绪…' : matching ? '取消匹配' : '开始匹配';
-    $('match-title').textContent = matching ? '正在寻找对手…' : '准备好下一局了吗？';
-    $('match-panel').classList.toggle('waiting', matching);
+const labels = {
+    connecting: '等待大厅就绪…',
+    idle: '开始匹配',
+    starting: '正在加入队列…',
+    matching: '取消匹配',
+    stopping: '正在取消…',
+    matched: '正在进入房间…',
+    offline: '未连接'
+};
+let socket = null;
+let state = 'connecting';
+
+function showStatus(text, error = false) {
+    $('status').textContent = text;
+    $('status').classList.toggle('error', error);
 }
+
+function setState(next) {
+    state = next;
+    const queued = state === 'matching' || state === 'stopping';
+    $('match-button').disabled = state !== 'idle' && state !== 'matching';
+    $('match-button').hidden = state === 'offline';
+    $('retry').hidden = state !== 'offline';
+    $('match-button').textContent = labels[state];
+    $('match-title').textContent = queued ? '正在寻找对手…' : '准备好下一局了吗？';
+    $('match-panel').classList.toggle('waiting', queued);
+}
+
+function disconnect() {
+    const current = socket;
+    socket = null;
+    if (!current) return;
+    // 大厅断开时服务端只移除在线记录，离开前主动退出匹配队列。
+    if (current.readyState === WebSocket.OPEN && ['starting', 'matching'].includes(state)) {
+        current.send(JSON.stringify({ optype: 'match_stop' }));
+    }
+    current.close();
+}
+
+function handleMessage(data) {
+    const { optype, result, reason } = data;
+    if (result === false || result === 'false') {
+        if (optype === 'hall_ready') {
+            setState('offline');
+            disconnect();
+            showStatus(reason || '无法进入大厅，请重试。', true);
+            // 服务端使用同一种应答表示重复登录和会话失效。
+            if (reason?.includes('重新登录')) {
+                alert(reason);
+                location.replace('/login.html');
+            }
+            return;
+        }
+        if (state === 'starting') setState('idle');
+        if (state === 'stopping') setState('matching');
+        showStatus(reason || '操作失败，请重试。', true);
+        return;
+    }
+    if (result !== true && result !== 'true') return;
+    switch (optype) {
+        case 'hall_ready':
+            if (state !== 'connecting') return;
+            setState('idle');
+            showStatus(reason || '大厅已就绪。');
+            break;
+        case 'match_start':
+            if (state !== 'starting') return;
+            setState('matching');
+            showStatus(reason || '匹配中，你可以随时取消。');
+            alert('进入匹配队列成功');
+            break;
+        case 'match_stop':
+            if (state !== 'stopping') return;
+            setState('idle');
+            showStatus(reason || '已取消匹配。');
+            alert('停止匹配');
+            break;
+        case 'match_success':
+            setState('matched');
+            showStatus('匹配成功，正在进入房间…');
+            disconnect();
+            location.replace('/game_room.html');
+            break;
+    }
+}
+
 async function connect() {
-    ready = false; matching = false; pending = false; render(); $('retry').hidden = true;
-    status('正在获取用户信息…');
+    setState('connecting');
+    showStatus('正在获取用户信息…');
     try {
         const response = await fetch('/Info', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
         const user = await response.json();
         if (!response.ok || user.result === false) {
-            status(user.reason || '获取用户信息失败', true);
+            showStatus(user.reason || '获取用户信息失败', true);
             if ([400, 401, 403].includes(response.status)) { alert(user.reason || '请重新登录'); location.replace('/login.html'); }
-            else $('retry').hidden = false;
+            else setState('offline');
             return;
         }
         if (typeof user.username !== 'string') throw new Error('用户信息格式错误');
@@ -25,28 +104,46 @@ async function connect() {
         $('user-id').textContent = `用户 ID · ${user.id}`;
         $('score').textContent = user.score; $('total').textContent = user.total_count; $('wins').textContent = user.win_count;
         $('rate').textContent = user.total_count > 0 ? (user.win_count / user.total_count * 100).toFixed(1) + '%' : '0.0%';
-        status('正在连接大厅…');
-        socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/hall`);
-        socket.onopen = () => status('已连接，等待大厅就绪…');
-        socket.onclose = () => { ready = false; pending = false; matching = false; render(); status('连接已断开，请重新连接。', true); $('retry').hidden = false; };
-        socket.onerror = () => status('连接失败，请检查网络。', true);
-        socket.onmessage = event => {
-            let data; try { data = JSON.parse(event.data); } catch { status('收到无法识别的消息', true); return; }
-            if (data.result === false || data.result === 'false') { pending = false; render(); status(data.reason || '操作失败', true); return; }
-            switch (data.optype) {
-                case 'hall_ready': ready = true; status('大厅已就绪，随时开始一局。'); break;
-                case 'match_start': matching = true; pending = false; status('匹配中，你可以随时取消。'); break;
-                case 'match_stop': matching = false; pending = false; status('已取消匹配。'); break;
-                case 'match_success': ready = false; status('匹配成功，正在进入房间…'); location.replace('/game_room.html'); break;
-            }
-            render();
+        showStatus('正在连接大厅…');
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const current = new WebSocket(`${protocol}//${location.host}/hall`);
+        socket = current;
+        current.onopen = () => {
+            if (socket === current) showStatus('已连接，等待大厅就绪…');
         };
-    } catch { status('加载失败，请检查网络后重试。', true); $('retry').hidden = false; }
+        current.onclose = () => {
+            if (socket !== current) return;
+            socket = null;
+            setState('offline');
+            showStatus('连接已断开，请重新连接。', true);
+        };
+        current.onmessage = event => {
+            if (socket !== current) return;
+            let data;
+            try {
+                data = JSON.parse(event.data);
+            } catch {
+                showStatus('收到无法识别的消息', true);
+                return;
+            }
+            if (data && typeof data === 'object') handleMessage(data);
+        };
+    } catch {
+        setState('offline');
+        showStatus('加载失败，请检查网络后重试。', true);
+    }
 }
+
 $('match-button').onclick = () => {
-    if (!ready || pending || socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ optype: matching ? 'match_stop' : 'match_start' })); pending = true; render();
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    if (state !== 'idle' && state !== 'matching') return;
+    const start = state === 'idle';
+    socket.send(JSON.stringify({ optype: start ? 'match_start' : 'match_stop' }));
+    setState(start ? 'starting' : 'stopping');
 };
 $('retry').onclick = connect;
-window.addEventListener('pagehide', () => socket?.close());
+window.addEventListener('pagehide', disconnect);
+window.addEventListener('pageshow', event => {
+    if (event.persisted) connect();
+});
 connect();

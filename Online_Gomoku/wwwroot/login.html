@@ -99,6 +99,7 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
     }
 
     const button = this.querySelector('button');
+    if (button.disabled) return;
     button.disabled = true;
 
     try {
@@ -118,8 +119,8 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
             return;
         }
 
-        alert(data.reason || '登录成功！');
-        location.href = '/index.html';
+        // 进入大厅建立长连接后，服务端才会登记在线状态。
+        location.replace('/game_hall.html');
 
     } catch (err) {
         alert('登录请求失败，请检查服务器或响应格式！');
