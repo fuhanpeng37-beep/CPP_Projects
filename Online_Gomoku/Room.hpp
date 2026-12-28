@@ -389,15 +389,15 @@ public:
         // 因为房间指针使用的是shared_ptr智能指针，所以我们只需要将_rooms里的键值对移除
         // shared_ptr的计数器会--，当计数器变为0时，智能指针会自动销毁
 
-        // 1.通过房间id查找房间类指针
-        Room_ptr rp = Get_room_by_rid(rid);
-        if (rp.get() == nullptr)
-            return;
+        // // 1.通过房间id查找房间类指针
+        // Room_ptr rp = Get_room_by_rid(rid);
+        // if (rp.get() == nullptr)
+        //     return;
 
-        std::unique_lock<std::mutex> lock(_mutex);
-        // 2.通过房间类指针移除_uid_to_rid中玩家id与房间id的对应关系
-        _uid_to_rid.erase(rp->Get_black_id());
-        _uid_to_rid.erase(rp->Get_white_id());
+        // std::unique_lock<std::mutex> lock(_mutex);
+        // // 2.通过房间类指针移除_uid_to_rid中玩家id与房间id的对应关系
+        // _uid_to_rid.erase(rp->Get_black_id());
+        // _uid_to_rid.erase(rp->Get_white_id());
 
         // 3.移除房间_rooms里的键值对
         _rooms.erase(rid);
@@ -414,7 +414,13 @@ public:
         // 2.处理房间内玩家的退出操作
         rp->Player_exit_handler(uid);
 
-        // 3.无玩家时销毁房间
+        // 3.删除该玩家和房间的映射
+        {
+            std::unique_lock<std::mutex> lock(_mutex);
+            _uid_to_rid.erase(uid);
+        }
+
+        // 4.无玩家时销毁房间
         if (rp->Get_player_count() == 0)
             Remove_room(rp->Get_room_id());
     }
