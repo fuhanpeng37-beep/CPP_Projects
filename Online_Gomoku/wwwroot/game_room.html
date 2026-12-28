@@ -1,6 +1,81 @@
-<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>对战房间 - 五子棋</title><link rel="stylesheet" href="/css/game.css"><script defer src="/js/game_room.js"></script></head><body>
-<nav><a class="logo" href="/index.html" id="home-link">● <span>五子棋</span> ONLINE</a><span class="muted" id="room-id">对战房间</span></nav>
-<main><header class="heading room-heading"><div><h1>方寸之间，认真落子。</h1><p class="muted" id="screen" role="status">正在连接对战房间…</p></div><a class="btn secondary" href="/game_hall.html" id="leave">返回大厅</a></header>
-<div class="room-layout"><section class="panel board-panel"><div class="players"><div class="player"><span class="stone white" aria-hidden="true"></span><div>白棋 <span class="accent" id="white-label"></span><small id="white-id">等待玩家</small></div></div><div class="player"><span class="stone" aria-hidden="true"></span><div>黑棋 <span class="accent" id="black-label"></span><small id="black-id">等待玩家</small></div></div></div><div class="board-wrap"><canvas id="chess" width="600" height="600" tabindex="0" aria-label="五子棋棋盘，使用方向键选择位置，回车落子"></canvas></div><div class="board-footer"><span id="turn">等待双方就绪</span><span class="muted" id="moves">已落子 0 手</span></div><p class="result" id="result" role="status" hidden></p></section>
-<aside class="sidebar"><section class="panel chat-panel"><h2>对局聊天</h2><div class="messages" id="messages" role="log" aria-live="polite"><p class="muted" id="chat-empty">向对手打个招呼吧。</p></div><form class="chat-form" id="chat-form"><input id="chat-input" aria-label="聊天消息" placeholder="友好交流，享受对局" maxlength="500" autocomplete="off" disabled><button class="btn" id="chat-send" disabled>发送</button></form><p class="status error" id="chat-error" role="status"></p></section><section class="panel"><h2>对局说明</h2><p class="muted" style="margin-top:12px;font-size:14px">白棋先行，双方交替落子。任意方向连成五子即可获胜。<br><br>对局中离开房间将被判负，请认真完成每一局。</p></section></aside></div></main><footer>五子棋 ONLINE · 落子有声，对弈有礼</footer></body></html>
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <link rel="icon" href="/image/sunny.jpg" />
+        <title>对战房间 · 晴日棋社</title>
+        <link rel="stylesheet" href="/css/game.css" />
+        <script defer src="/js/sunny.js"></script>
+        <script defer src="/js/game_room.js"></script>
+    </head>
+    <body class="room" data-page="game_room">
+        <header>
+            <a class="logo" id="home-link" href="/"
+                ><i class="stones"></i><span>晴日棋社<small>五子棋 ONLINE</small></span></a
+            >
+            <nav><a class="btn" id="leave" href="/game_hall.html">返回大厅</a></nav>
+        </header>
+        <main>
+            <section class="players">
+                <div class="player">
+                    <i class="avatar"></i>
+                    <div>
+                        <b id="white-label">白棋</b
+                        ><small><i class="stone white"></i><span id="white-id">等待玩家</span></small>
+                    </div>
+                </div>
+                <strong>VS</strong>
+                <div class="player">
+                    <i class="avatar"></i>
+                    <div>
+                        <b id="black-label">黑棋</b
+                        ><small><i class="stone black"></i><span id="black-id">等待玩家</span></small>
+                    </div>
+                </div>
+            </section>
+            <div class="turn" role="status">
+                <b id="turn">等待双方就绪</b><strong id="result" hidden></strong>
+            </div>
+            <section class="board">
+                <div class="grid">
+                    <canvas
+                        id="chess"
+                        width="600"
+                        height="600"
+                        tabindex="0"
+                        aria-label="五子棋棋盘，方向键选择位置，回车落子"
+                    ></canvas>
+                </div>
+                <div class="meta"><span id="room-id">对战房间</span><span id="moves"></span></div>
+            </section>
+            <section class="chat">
+                <h2>对局聊天</h2>
+                <div id="messages" role="log"><p id="chat-empty">向对手打个招呼吧。</p></div>
+                <form id="chat-form">
+                    <input
+                        id="chat-input"
+                        aria-label="聊天消息"
+                        maxlength="500"
+                        placeholder="输入消息…"
+                        autocomplete="off"
+                        disabled
+                    /><button class="primary" id="chat-send" disabled>发送</button>
+                </form>
+                <p class="error" id="chat-error" role="status"></p>
+            </section>
+            <p id="screen" role="status">正在连接房间…</p>
+            <dialog id="leave-dialog" aria-labelledby="question">
+                <form method="dialog">
+                    <h1 id="question">确定离开对局？</h1>
+                    <p>离开将判负</p>
+                    <div>
+                        <button class="btn" value="stay" autofocus>继续对局</button
+                        ><button class="primary" value="leave">确认离开</button>
+                    </div>
+                </form>
+            </dialog>
+        </main>
+        <div id="toast" role="status" hidden></div>
+    </body>
+</html>

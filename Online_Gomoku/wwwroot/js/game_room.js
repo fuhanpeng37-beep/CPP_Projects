@@ -1,28 +1,84 @@
 'use strict';
-const $ = id => document.getElementById(id);
-const canvas = $('chess'), ctx = canvas.getContext('2d');
+const $ = (id) => document.getElementById(id);
+const canvas = $('chess'),
+    ctx = canvas.getContext('2d');
 const board = Array.from({ length: 15 }, () => Array(15).fill(0));
-let room = null, myTurn = false, ended = false, pending = false, moves = 0, last = null;
-let cursor = [7, 7], keyboard = false;
+let room = null,
+    myTurn = false,
+    ended = false,
+    pending = false,
+    moves = 0,
+    last = null;
+let cursor = [7, 7],
+    keyboard = false;
 const same = (a, b) => String(a) === String(b);
-const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/room`);
+const socket = new WebSocket(
+    `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/room`,
+);
 function draw() {
-    ctx.fillStyle = '#deb77d'; ctx.fillRect(0, 0, 600, 600);
-    ctx.strokeStyle = '#927044'; ctx.lineWidth = 1;
+    ctx.clearRect(0, 0, 600, 600);
+    ctx.strokeStyle = '#61311d';
+    ctx.lineWidth = 1.45;
     for (let i = 0; i < 15; i++) {
         const p = 27 + i * 39;
-        ctx.beginPath(); ctx.moveTo(27, p); ctx.lineTo(573, p); ctx.moveTo(p, 27); ctx.lineTo(p, 573); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(27, p);
+        ctx.lineTo(573, p);
+        ctx.moveTo(p, 27);
+        ctx.lineTo(p, 573);
+        ctx.stroke();
+    }
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#552d18';
+    for (let i = 0; i < 15; i++) {
+        ctx.fillText(String(i + 1), 27 + i * 39, 589);
+        ctx.fillText(String(15 - i), 12, 27 + i * 39);
     }
     ctx.fillStyle = '#755632';
-    for (const [r,c] of [[3,3],[3,11],[7,7],[11,3],[11,11]]) { ctx.beginPath(); ctx.arc(27+c*39,27+r*39,4,0,Math.PI*2); ctx.fill(); }
-    board.forEach((row,r) => row.forEach((color,c) => {
-        if (!color) return;
-        const x=27+c*39,y=27+r*39,g=ctx.createRadialGradient(x-6,y-7,1,x,y,18);
-        g.addColorStop(0,color===1?'#ffffff':'#626764'); g.addColorStop(1,color===1?'#d0d4ce':'#090b0a');
-        ctx.beginPath();ctx.arc(x,y,17,0,Math.PI*2);ctx.fillStyle=g;ctx.shadowColor='#0005';ctx.shadowBlur=5;ctx.shadowOffsetY=3;ctx.fill();ctx.shadowBlur=0;ctx.shadowOffsetY=0;
-    }));
-    if (last) { ctx.strokeStyle='#c16b3f';ctx.lineWidth=2;ctx.strokeRect(21+last[1]*39,21+last[0]*39,12,12); }
-    if (keyboard) { ctx.strokeStyle='#46623c';ctx.lineWidth=2;ctx.strokeRect(9+cursor[1]*39,9+cursor[0]*39,36,36); }
+    for (const [r, c] of [
+        [3, 3],
+        [3, 11],
+        [7, 7],
+        [11, 3],
+        [11, 11],
+    ]) {
+        ctx.beginPath();
+        ctx.arc(27 + c * 39, 27 + r * 39, 4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    board.forEach((row, r) =>
+        row.forEach((color, c) => {
+            if (!color) return;
+            const x = 27 + c * 39,
+                y = 27 + r * 39,
+                g = ctx.createRadialGradient(x - 6, y - 7, 1, x, y, 18);
+            g.addColorStop(0, color === 1 ? '#ffffff' : '#626764');
+            g.addColorStop(1, color === 1 ? '#d0d4ce' : '#090b0a');
+            ctx.beginPath();
+            ctx.arc(x, y, 17, 0, Math.PI * 2);
+            ctx.fillStyle = g;
+            ctx.shadowColor = '#0005';
+            ctx.shadowBlur = 5;
+            ctx.shadowOffsetY = 3;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+        }),
+    );
+    if (last) {
+        ctx.strokeStyle = '#c16b3f';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(21 + last[1] * 39, 21 + last[0] * 39, 12, 12);
+    }
+    if (keyboard) {
+        ctx.strokeStyle = '#46623c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(27 + cursor[1] * 39, 27 + cursor[0] * 39, 13, 0, Math.PI * 2);
+        ctx.stroke();
+    }
 }
 let moveTimer, chatTimer, destination;
 function clearMove() {
@@ -32,15 +88,25 @@ function clearMove() {
 
 function update() {
     const connected = socket.readyState === WebSocket.OPEN && room;
-    $('chat-input').disabled = !connected; $('chat-send').disabled = !connected;
+    $('chat-input').disabled = !connected;
+    $('chat-send').disabled = !connected;
+    $('turn').hidden = ended;
     $('moves').textContent = `已落子 ${moves} 手`;
-    $('turn').textContent = ended ? '对局已结束' : !connected ? '等待双方就绪' : pending ? '落子确认中…' : myTurn ? '轮到你落子' : '等待对手落子';
+    $('turn').textContent = ended
+        ? '对局已结束'
+        : !connected
+          ? '等待双方就绪'
+          : pending
+            ? '落子确认中…'
+            : myTurn
+              ? '轮到你落子'
+              : '等待对手落子';
     canvas.setAttribute('aria-disabled', String(!connected || ended || !myTurn || pending));
 }
-function put(row,col) {
+function put(row, col) {
     if (!room || ended || !myTurn || pending || socket.readyState !== WebSocket.OPEN) return;
-    if (row<0 || row>14 || col<0 || col>14 || board[row][col]) return;
-    socket.send(JSON.stringify({optype:'put_chess',room_id:room.room_id,uid:room.uid,row,col}));
+    if (row < 0 || row > 14 || col < 0 || col > 14 || board[row][col]) return;
+    socket.send(JSON.stringify({ optype: 'put_chess', room_id: room.room_id, uid: room.uid, row, col }));
     pending = true;
     update();
     // 未确认时保持锁定，避免重复落子。
@@ -48,14 +114,28 @@ function put(row,col) {
         $('screen').textContent = '还未收到落子确认，请等待服务器响应。';
     }, 8000);
 }
-canvas.onclick = event => {
-    const rect=canvas.getBoundingClientRect(); keyboard=false;
-    put(Math.round(((event.clientY-rect.top)*600/rect.height-27)/39),Math.round(((event.clientX-rect.left)*600/rect.width-27)/39)); draw();
+canvas.onclick = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    keyboard = false;
+    put(
+        Math.round((((event.clientY - rect.top) * 600) / rect.height - 27) / 39),
+        Math.round((((event.clientX - rect.left) * 600) / rect.width - 27) / 39),
+    );
+    draw();
 };
-canvas.onkeydown = event => {
-    const direction={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[event.key];
-    if (direction) { event.preventDefault();keyboard=true;cursor=cursor.map((n,i)=>Math.max(0,Math.min(14,n+direction[i])));draw(); }
-    else if (event.key==='Enter' || event.key===' ') { event.preventDefault();put(...cursor); }
+canvas.onkeydown = (event) => {
+    const direction = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[
+        event.key
+    ];
+    if (direction) {
+        event.preventDefault();
+        keyboard = true;
+        cursor = cursor.map((n, i) => Math.max(0, Math.min(14, n + direction[i])));
+        draw();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        put(...cursor);
+    }
 };
 function leaveRoom(url) {
     if (destination) return;
@@ -78,13 +158,18 @@ socket.onclose = () => {
 
 function handleFailure({ optype, reason }) {
     // 服务端在房间中也用 hall_ready 通知会话失效。
-    if (optype === 'hall_ready' || optype === 'room_ready' ||
-        (optype === 'unknow' && reason?.includes('找不到你的房间'))) {
+    if (
+        optype === 'hall_ready' ||
+        optype === 'room_ready' ||
+        (optype === 'unknow' && reason?.includes('找不到你的房间'))
+    ) {
         const message = reason || '无法进入房间，请重新匹配。';
         $('screen').textContent = message;
-        alert(message);
+
         const login = optype === 'hall_ready' || message.includes('已登录');
-        leaveRoom(login ? '/login.html' : '/game_hall.html');
+        const url = login ? '/login.html' : '/game_hall.html';
+        nextNotice(url, message, true);
+        leaveRoom(url);
     } else if (optype === 'chat') {
         clearTimeout(chatTimer);
         $('chat-error').textContent = reason || '发送失败';
@@ -98,8 +183,11 @@ function handleFailure({ optype, reason }) {
 function startGame(data) {
     if (room) return;
     const { room_id, uid, white_id, black_id } = data;
-    if ([room_id, uid, white_id, black_id].some(id => id == null) ||
-        same(white_id, black_id) || (!same(uid, white_id) && !same(uid, black_id))) {
+    if (
+        [room_id, uid, white_id, black_id].some((id) => id == null) ||
+        same(white_id, black_id) ||
+        (!same(uid, white_id) && !same(uid, black_id))
+    ) {
         $('screen').textContent = '房间信息不完整，请返回大厅。';
         return;
     }
@@ -109,7 +197,7 @@ function startGame(data) {
     for (const color of ['white', 'black']) {
         const player = room[color + '_id'];
         $(color + '-id').textContent = `玩家 ${player}`;
-        $(color + '-label').textContent = same(uid, player) ? '· 你' : '· 对手';
+        $(color + '-label').textContent = same(uid, player) ? '你' : '对手';
     }
     $('screen').textContent = data.reason || '游戏房间准备完毕';
     update();
@@ -121,8 +209,16 @@ function receiveMove({ row, col, uid, winner, reason }) {
     // 掉线判胜时坐标可能是 -1，也可能是尚未生效的落子请求。
     const disconnected = finished && (row === -1 || col === -1 || reason?.includes('掉线'));
     if (!disconnected) {
-        if (!Number.isInteger(row) || !Number.isInteger(col) ||
-            row < 0 || row >= 15 || col < 0 || col >= 15 || board[row][col]) return;
+        if (
+            !Number.isInteger(row) ||
+            !Number.isInteger(col) ||
+            row < 0 ||
+            row >= 15 ||
+            col < 0 ||
+            col >= 15 ||
+            board[row][col]
+        )
+            return;
         board[row][col] = same(uid, room.white_id) ? 1 : 2;
         moves++;
         last = [row, col];
@@ -134,10 +230,13 @@ function receiveMove({ row, col, uid, winner, reason }) {
     if (finished) {
         clearMove();
         ended = true;
+        if (leaveDialog.open) leaveDialog.close('stay');
         myTurn = false;
         $('screen').textContent = disconnected ? '对局因掉线结束。' : '对局已结束。';
         $('result').hidden = false;
-        $('result').textContent = same(winner, room.uid) ? '恭喜你，赢下了这一局！' : '本局惜败，下次再战。';
+        $('result').textContent = same(winner, room.uid)
+            ? '恭喜你，赢下了这一局！'
+            : '本局惜败，下次再战。';
     }
     update();
 }
@@ -161,7 +260,7 @@ function receiveChat(data) {
     $('messages').scrollTop = $('messages').scrollHeight;
 }
 
-socket.onmessage = event => {
+socket.onmessage = (event) => {
     if (destination) return;
     let data;
     try {
@@ -174,13 +273,17 @@ socket.onmessage = event => {
     if (data.result === false) return handleFailure(data);
     if (data.result !== true) return;
     if (data.optype === 'room_ready') return startGame(data);
-    if (!room || !same(data.room_id, room.room_id) ||
-        (!same(data.uid, room.white_id) && !same(data.uid, room.black_id))) return;
+    if (
+        !room ||
+        !same(data.room_id, room.room_id) ||
+        (!same(data.uid, room.white_id) && !same(data.uid, room.black_id))
+    )
+        return;
     if (data.optype === 'put_chess') receiveMove(data);
     if (data.optype === 'chat') receiveChat(data);
 };
 
-$('chat-form').onsubmit = event => {
+$('chat-form').onsubmit = (event) => {
     event.preventDefault();
     const message = $('chat-input').value.trim();
     if (!message || !room || socket.readyState !== WebSocket.OPEN) return;
@@ -193,12 +296,17 @@ $('chat-form').onsubmit = event => {
     }, 8000);
 };
 
+const leaveDialog = $('leave-dialog');
 for (const id of ['leave', 'home-link']) {
-    $(id).onclick = event => {
+    $(id).onclick = (event) => {
         event.preventDefault();
-        if (room && !ended && socket.readyState === WebSocket.OPEN &&
-            !confirm('对局尚未结束，离开将被判负。确定离开吗？')) return;
-        leaveRoom($(id).href);
+        const url = $(id).href;
+        if (!room || ended || socket.readyState !== WebSocket.OPEN) return leaveRoom(url);
+        leaveDialog.returnValue = 'stay';
+        leaveDialog.onclose = () => {
+            if (leaveDialog.returnValue === 'leave') leaveRoom(url);
+        };
+        leaveDialog.showModal();
     };
 }
 window.addEventListener('pagehide', () => socket.close());

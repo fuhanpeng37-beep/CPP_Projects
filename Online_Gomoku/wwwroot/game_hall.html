@@ -1,7 +1,50 @@
-<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>游戏大厅 - 五子棋</title><link rel="stylesheet" href="/css/game.css"><script defer src="/js/game_hall.js"></script></head>
-<body><nav><a class="logo" href="/index.html">● <span>五子棋</span> ONLINE</a><div class="nav-links"><a href="/info.html">个人信息</a><a href="/index.html">返回首页</a></div></nav>
-<main><header class="heading"><h1>游戏大厅</h1><p class="muted">落子之前，寻找一位旗鼓相当的对手。</p></header><div class="hall-layout">
-<section class="panel"><div class="avatar" id="avatar">棋</div><h2 class="username" id="username">正在加载…</h2><p class="muted" id="user-id">你的对战档案</p><dl class="stats"><div><dt>天梯积分</dt><dd id="score">—</dd></div><div><dt>总场次</dt><dd id="total">—</dd></div><div><dt>获胜场次</dt><dd id="wins">—</dd></div><div><dt>胜率</dt><dd id="rate">—</dd></div></dl></section>
-<section class="panel match-panel" id="match-panel"><div class="stones" aria-hidden="true"><span class="stone"></span><span class="stone white"></span></div><h2 id="match-title">准备好下一局了吗？</h2><p class="muted" id="match-description">系统将根据你的积分匹配对手。<br>静心思考，每一步都有可能。</p><button class="btn" id="match-button" disabled>连接中…</button><p class="status" id="status" role="status">正在获取用户信息…</p><button class="btn secondary" id="retry" hidden>重新连接</button></section></div>
-<p class="rules">对局规则：15 × 15 棋盘 · 白棋先行 · 横向、纵向或斜向连成五子获胜</p></main><footer>五子棋 ONLINE · 方寸棋盘，一决高下</footer></body></html>
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <link rel="icon" href="/image/sunny.jpg" />
+        <title>游戏大厅 · 晴日棋社</title>
+        <link rel="stylesheet" href="/css/game.css" />
+        <script defer src="/js/sunny.js"></script>
+        <script defer src="/js/game_hall.js"></script>
+    </head>
+    <body class="hero" data-page="game_hall">
+        <header>
+            <a class="logo" id="home-link" href="/"
+                ><i class="stones"></i><span>晴日棋社<small>五子棋 ONLINE</small></span></a
+            >
+            <nav>
+                <a class="btn" href="/info.html"
+                    ><svg
+                        width="22"
+                        height="22"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                    >
+                        <circle cx="12" cy="7" r="5" />
+                        <path d="M2 22a10 9 0 0 1 20 0Z" /></svg
+                    >个人中心</a
+                >
+            </nav>
+        </header>
+        <main>
+            <section id="match-panel">
+                <h1 id="match-title">游戏大厅</h1>
+                <a class="stats" href="/info.html"
+                    ><i class="avatar"></i><strong id="username">棋友</strong
+                    ><span>积分<b id="score">—</b></span
+                    ><span>对局<b id="total">—</b></span
+                    ><span>胜率<b id="rate">—</b></span></a
+                >
+                <button class="primary big" id="match-button" disabled>连接中…</button
+                ><button class="btn" id="retry" hidden>重新连接</button>
+                <p id="status" role="status">正在获取用户信息…</p>
+            </section>
+            <img class="scene" src="/image/sunny.jpg" alt="系着蓝领巾的小猫抱着黑棋，坐在晴朗的窗边" />
+        </main>
+        <div id="toast" role="status" hidden></div>
+    </body>
+</html>

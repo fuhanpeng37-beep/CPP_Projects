@@ -1,6 +1,6 @@
 'use strict';
 
-const $ = id => document.getElementById(id);
+const $ = (id) => document.getElementById(id);
 const labels = {
     connecting: '等待大厅就绪…',
     idle: '开始匹配',
@@ -8,7 +8,7 @@ const labels = {
     matching: '取消匹配',
     stopping: '正在取消…',
     matched: '正在进入房间…',
-    offline: '未连接'
+    offline: '未连接',
 };
 let socket = null;
 let state = 'connecting';
@@ -25,7 +25,7 @@ function setState(next) {
     $('match-button').hidden = state === 'offline';
     $('retry').hidden = state !== 'offline';
     $('match-button').textContent = labels[state];
-    $('match-title').textContent = queued ? '正在寻找对手…' : '准备好下一局了吗？';
+    $('match-title').textContent = queued ? '匹配中' : '游戏大厅';
     $('match-panel').classList.toggle('waiting', queued);
 }
 
@@ -49,7 +49,7 @@ function handleMessage(data) {
             showStatus(reason || '无法进入大厅，请重试。', true);
             // 服务端使用同一种应答表示重复登录和会话失效。
             if (reason?.includes('重新登录')) {
-                alert(reason);
+                nextNotice('/login.html', reason, true);
                 location.replace('/login.html');
             }
             return;
@@ -70,13 +70,13 @@ function handleMessage(data) {
             if (state !== 'starting') return;
             setState('matching');
             showStatus(reason || '匹配中，你可以随时取消。');
-            alert('进入匹配队列成功');
+            notify('进入匹配队列成功');
             break;
         case 'match_stop':
             if (state !== 'stopping') return;
             setState('idle');
             showStatus(reason || '已取消匹配。');
-            alert('停止匹配');
+            notify('停止匹配');
             break;
         case 'match_success':
             setState('matched');
@@ -91,19 +91,26 @@ async function connect() {
     setState('connecting');
     showStatus('正在获取用户信息…');
     try {
-        const response = await fetch('/Info', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+        const response = await fetch('/Info', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+        });
         const user = await response.json();
         if (!response.ok || user.result === false) {
             showStatus(user.reason || '获取用户信息失败', true);
-            if ([400, 401, 403].includes(response.status)) { alert(user.reason || '请重新登录'); location.replace('/login.html'); }
-            else setState('offline');
+            if ([400, 401, 403].includes(response.status)) {
+                nextNotice('/login.html', user.reason || '请重新登录', true);
+                location.replace('/login.html');
+            } else setState('offline');
             return;
         }
         if (typeof user.username !== 'string') throw new Error('用户信息格式错误');
-        $('username').textContent = user.username; $('avatar').textContent = user.username.slice(0, 1);
-        $('user-id').textContent = `用户 ID · ${user.id}`;
-        $('score').textContent = user.score; $('total').textContent = user.total_count; $('wins').textContent = user.win_count;
-        $('rate').textContent = user.total_count > 0 ? (user.win_count / user.total_count * 100).toFixed(1) + '%' : '0.0%';
+        $('username').textContent = user.username;
+        $('score').textContent = user.score;
+        $('total').textContent = user.total_count;
+        $('rate').textContent =
+            user.total_count > 0 ? ((user.win_count / user.total_count) * 100).toFixed(1) + '%' : '0.0%';
         showStatus('正在连接大厅…');
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const current = new WebSocket(`${protocol}//${location.host}/hall`);
@@ -115,13 +122,14 @@ async function connect() {
             if (socket !== current) return;
             socket = null;
             if (state === 'matched') {
+                nextNotice('/game_room.html', '匹配成功');
                 location.replace('/game_room.html');
                 return;
             }
             setState('offline');
             showStatus('连接已断开，请重新连接。', true);
         };
-        current.onmessage = event => {
+        current.onmessage = (event) => {
             if (socket !== current || state === 'matched') return;
             let data;
             try {
@@ -147,7 +155,7 @@ $('match-button').onclick = () => {
 };
 $('retry').onclick = connect;
 window.addEventListener('pagehide', disconnect);
-window.addEventListener('pageshow', event => {
+window.addEventListener('pageshow', (event) => {
     if (event.persisted) connect();
 });
 connect();

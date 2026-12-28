@@ -1,133 +1,45 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>用户登录 - 五子棋</title>
-<style>
-* { box-sizing: border-box; }
-body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: #101b1a;
-    color: #f5f5ef;
-}
-.card {
-    width: 400px;
-    max-width: calc(100% - 32px);
-    padding: 40px;
-    background: #1b2a27;
-    border: 1px solid #35463f;
-    border-radius: 16px;
-}
-h1 { margin-bottom: 8px; }
-.subtitle { color: #a4b4aa; margin-bottom: 32px; }
-label { display: block; margin: 18px 0 9px; }
-input {
-    width: 100%;
-    padding: 14px;
-    border: 1px solid #43564d;
-    border-radius: 8px;
-    background: #111e1a;
-    color: white;
-    font-size: 15px;
-}
-input:focus { outline: 1px solid #b9df8a; }
-button {
-    width: 100%;
-    margin-top: 28px;
-    padding: 14px;
-    border: none;
-    border-radius: 8px;
-    background: #b9df8a;
-    color: #142019;
-    font-size: 16px;
-    font-weight: bold;
-    cursor: pointer;
-}
-button:hover { background: #d0efa9; }
-.links {
-    text-align: center;
-    margin-top: 25px;
-    color: #a4b4aa;
-}
-a { color: #b9df8a; text-decoration: none; }
-.back { display: block; margin-top: 20px; text-align: center; }
-#error { color: #ff9e9e; margin-top: 15px; }
-</style>
-</head>
-<body>
-<div class="card">
-    <h1>欢迎回来</h1>
-    <p class="subtitle">登录账号，继续你的五子棋对战</p>
-
-    <form id="loginForm" action="/Login" method="post">
-        <label for="username">用户名</label>
-        <input id="username" name="username" type="text"
-               placeholder="请输入用户名"
-               autocomplete="username" required>
-
-        <label for="password">密码</label>
-        <input id="password" name="password" type="password"
-               placeholder="请输入密码"
-               autocomplete="current-password" required>
-
-        <button type="submit">登录</button>
-    </form>
-
-    <div class="links">
-        还没有账号？<a href="/register.html">立即注册</a>
-    </div>
-    <a class="back" href="/">返回首页</a>
-</div>
-
-<script>
-document.getElementById('loginForm').addEventListener('submit', async function(e) {
-    e.preventDefault();
-
-    const username = document.getElementById('username').value.trim();
-    const password = document.getElementById('password').value;
-
-    if (!username || !password) {
-        alert('请输入用户名和密码！');
-        return;
-    }
-
-    const button = this.querySelector('button');
-    if (button.disabled) return;
-    button.disabled = true;
-
-    try {
-        const response = await fetch('/Login', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({username, password})
-        });
-
-        const data = await response.json();
-
-        if (!response.ok || data.result !== true) {
-            alert(data.reason || '登录失败！');
-            return;
-        }
-
-        // 进入大厅建立长连接后，服务端才会登记在线状态。
-        location.replace('/game_hall.html');
-
-    } catch (err) {
-        alert('登录请求失败，请检查服务器或响应格式！');
-    } finally {
-        button.disabled = false;
-    }
-});
-</script>
-</body>
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <link rel="icon" href="/image/sunny.jpg" />
+        <title>登录 · 晴日棋社</title>
+        <link rel="stylesheet" href="/css/game.css" />
+        <script defer src="/js/sunny.js"></script>
+        <script defer src="/js/account.js"></script>
+    </head>
+    <body class="hero account" data-page="login">
+        <header>
+            <a class="logo" id="home-link" href="/"
+                ><i class="stones"></i><span>晴日棋社<small>五子棋 ONLINE</small></span></a
+            >
+            <nav><a class="btn" href="/">返回首页</a></nav>
+        </header>
+        <main>
+            <form id="loginForm" class="card" novalidate>
+                <h1>棋友登录</h1>
+                <label
+                    >用户名<input
+                        id="username"
+                        required
+                        autocomplete="username"
+                        maxlength="32"
+                        placeholder="请输入用户名"
+                /></label>
+                <label
+                    >密码<input
+                        type="password"
+                        id="password"
+                        required
+                        autocomplete="current-password"
+                        placeholder="请输入密码"
+                /></label>
+                <p class="error" role="alert" id="error"></p>
+                <button class="primary">登录</button><a href="/register.html">还没有账号？去注册</a>
+            </form>
+            <img class="scene" src="/image/sunny.jpg" alt="系着蓝领巾的小猫抱着黑棋，坐在晴朗的窗边" />
+        </main>
+        <div id="toast" role="status" hidden></div>
+    </body>
 </html>
