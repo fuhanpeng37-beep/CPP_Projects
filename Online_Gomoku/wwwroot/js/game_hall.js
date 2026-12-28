@@ -81,8 +81,8 @@ function handleMessage(data) {
         case 'match_success':
             setState('matched');
             showStatus('匹配成功，正在进入房间…');
-            disconnect();
-            location.replace('/game_room.html');
+            // 服务端会拒绝仍在大厅的玩家，等关闭握手完成再进房间。
+            socket.close();
             break;
     }
 }
@@ -114,11 +114,15 @@ async function connect() {
         current.onclose = () => {
             if (socket !== current) return;
             socket = null;
+            if (state === 'matched') {
+                location.replace('/game_room.html');
+                return;
+            }
             setState('offline');
             showStatus('连接已断开，请重新连接。', true);
         };
         current.onmessage = event => {
-            if (socket !== current) return;
+            if (socket !== current || state === 'matched') return;
             let data;
             try {
                 data = JSON.parse(event.data);

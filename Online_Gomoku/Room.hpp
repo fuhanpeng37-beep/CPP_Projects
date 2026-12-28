@@ -36,7 +36,7 @@ public:
         if (_room_statu == GAME_OVER)
         {
             resp["optype"] = "put_chess";
-            resp["result"] = "false";
+            resp["result"] = false;
             resp["reason"] = "游戏已经结束!";
             return resp;
         }
@@ -49,7 +49,7 @@ public:
             _online_manager->Is_in_game_room(_black_id) == false)
         {
             resp["optype"] = "put_chess";
-            resp["result"] = "true";
+            resp["result"] = true;
             resp["reason"] = "对方掉线,不战而胜!";
             resp["room_id"] = _room_id;
             resp["uid"] = cur_uid;
@@ -63,14 +63,14 @@ public:
         if (!(row >= 0 && row < BOARD_ROW && col >= 0 && col < BOARD_COL))
         {
             resp["optype"] = "put_chess";
-            resp["result"] = "false";
+            resp["result"] = false;
             resp["reason"] = "放置的位置超出棋盘范围!";
             return resp;
         }
         else if (_board[row][col] != 0)
         {
             resp["optype"] = "put_chess";
-            resp["result"] = "false";
+            resp["result"] = false;
             resp["reason"] = "放置的位置已有棋子!";
             return resp;
         }
@@ -79,7 +79,7 @@ public:
 
         // 4.判断下这步棋之后是否有玩家获胜
         resp["optype"] = "put_chess";
-        resp["result"] = "true";
+        resp["result"] = true;
 
         uint64_t winner_id = Check_win(row, col, cur_uid_color);
         if (winner_id != 0)
@@ -105,12 +105,12 @@ public:
         if (pos != std::string::npos)
         {
             resp["optype"] = "chat";
-            resp["result"] = "false";
+            resp["result"] = false;
             resp["reason"] = "消息中含有敏感词!";
             return resp;
         }
         resp["optype"] = "chat";
-        resp["result"] = "true";
+        resp["result"] = true;
         resp["room_id"] = _room_id;
         resp["uid"] = req["uid"].asUInt64();
         resp["message"] = msg;
@@ -126,7 +126,7 @@ public:
         if (_room_statu == GAME_START)
         {
             resp["optype"] = "put_chess";
-            resp["result"] = "true";
+            resp["result"] = true;
             resp["reason"] = "对方掉线,不战而胜!";
             resp["room_id"] = _room_id;
             resp["uid"] = uid;
@@ -151,7 +151,7 @@ public:
         if (room_id != _room_id)
         {
             resp["optype"] = req["optype"].asString();
-            resp["result"] = "false";
+            resp["result"] = false;
             resp["reason"] = "房间号不匹配!";
             return Boardcast(resp);
         }
@@ -160,7 +160,7 @@ public:
         {
             resp = Chess_handler(req);
             // 如果有人获胜，则更新数据库用户数据
-            if (resp["winner"] != 0)
+            if (resp["result"].asBool() && resp["winner"].isUInt64() && resp["winner"] != 0)
             {
                 uint64_t winner_id = resp["winner"].asUInt64();
                 uint64_t loser_id = winner_id == _white_id ? _black_id : _white_id;
@@ -175,7 +175,7 @@ public:
         else
         {
             resp["optype"] = req["optype"].asString();
-            resp["result"] = "false";
+            resp["result"] = false;
             resp["reason"] = "未知请求!";
         }
 

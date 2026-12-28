@@ -78,8 +78,8 @@ public:
     wsserver_t::connection_ptr Get_conn_from_game_room(uint64_t id)
     {
         std::unique_lock<std::mutex> lock(_mutex); // 上互斥锁
-        auto pos = _hall_user.find(id);
-        if (pos == _hall_user.end())
+        auto pos = _room_user.find(id);
+        if (pos == _room_user.end())
             return wsserver_t::connection_ptr();
         return pos->second;
     }

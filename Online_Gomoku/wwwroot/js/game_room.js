@@ -24,6 +24,12 @@ function draw() {
     if (last) { ctx.strokeStyle='#c16b3f';ctx.lineWidth=2;ctx.strokeRect(21+last[1]*39,21+last[0]*39,12,12); }
     if (keyboard) { ctx.strokeStyle='#46623c';ctx.lineWidth=2;ctx.strokeRect(9+cursor[1]*39,9+cursor[0]*39,36,36); }
 }
+let moveTimer, chatTimer, destination;
+function clearMove() {
+    clearTimeout(moveTimer);
+    pending = false;
+}
+
 function update() {
     const connected = socket.readyState === WebSocket.OPEN && room;
     $('chat-input').disabled = !connected; $('chat-send').disabled = !connected;
@@ -34,7 +40,13 @@ function update() {
 function put(row,col) {
     if (!room || ended || !myTurn || pending || socket.readyState !== WebSocket.OPEN) return;
     if (row<0 || row>14 || col<0 || col>14 || board[row][col]) return;
-    socket.send(JSON.stringify({optype:'put_chess',room_id:room.room_id,uid:room.uid,row,col})); pending=true;update();
+    socket.send(JSON.stringify({optype:'put_chess',room_id:room.room_id,uid:room.uid,row,col}));
+    pending = true;
+    update();
+    // 未确认时保持锁定，避免重复落子。
+    moveTimer = setTimeout(() => {
+        $('screen').textContent = '还未收到落子确认，请等待服务器响应。';
+    }, 8000);
 }
 canvas.onclick = event => {
     const rect=canvas.getBoundingClientRect(); keyboard=false;
@@ -45,38 +57,150 @@ canvas.onkeydown = event => {
     if (direction) { event.preventDefault();keyboard=true;cursor=cursor.map((n,i)=>Math.max(0,Math.min(14,n+direction[i])));draw(); }
     else if (event.key==='Enter' || event.key===' ') { event.preventDefault();put(...cursor); }
 };
-socket.onopen = () => { $('screen').textContent='连接已建立，等待双方进入房间…';update(); };
-socket.onclose = () => { $('screen').textContent='连接已断开，请返回大厅。'; pending=false;update(); };
-socket.onerror = () => { $('screen').textContent='连接失败，请检查网络或返回大厅。'; };
+function leaveRoom(url) {
+    if (destination) return;
+    destination = url;
+    if (socket.readyState === WebSocket.CLOSED) location.replace(url);
+    else socket.close();
+}
+
+socket.onopen = () => {
+    $('screen').textContent = '正在确认房间信息…';
+    update();
+};
+socket.onclose = () => {
+    clearMove();
+    clearTimeout(chatTimer);
+    update();
+    if (destination) location.replace(destination);
+    else if (!ended) $('screen').textContent = '连接已断开，请返回大厅。';
+};
+
+function handleFailure({ optype, reason }) {
+    // 服务端在房间中也用 hall_ready 通知会话失效。
+    if (optype === 'hall_ready' || optype === 'room_ready' ||
+        (optype === 'unknow' && reason?.includes('找不到你的房间'))) {
+        const message = reason || '无法进入房间，请重新匹配。';
+        $('screen').textContent = message;
+        alert(message);
+        const login = optype === 'hall_ready' || message.includes('已登录');
+        leaveRoom(login ? '/login.html' : '/game_hall.html');
+    } else if (optype === 'chat') {
+        clearTimeout(chatTimer);
+        $('chat-error').textContent = reason || '发送失败';
+    } else if (!ended) {
+        clearMove();
+        $('screen').textContent = reason || '操作失败';
+        update();
+    }
+}
+
+function startGame(data) {
+    if (room) return;
+    const { room_id, uid, white_id, black_id } = data;
+    if ([room_id, uid, white_id, black_id].some(id => id == null) ||
+        same(white_id, black_id) || (!same(uid, white_id) && !same(uid, black_id))) {
+        $('screen').textContent = '房间信息不完整，请返回大厅。';
+        return;
+    }
+    room = data;
+    myTurn = same(uid, white_id);
+    $('room-id').textContent = `房间 #${room_id}`;
+    for (const color of ['white', 'black']) {
+        const player = room[color + '_id'];
+        $(color + '-id').textContent = `玩家 ${player}`;
+        $(color + '-label').textContent = same(uid, player) ? '· 你' : '· 对手';
+    }
+    $('screen').textContent = data.reason || '游戏房间准备完毕';
+    update();
+}
+
+function receiveMove({ row, col, uid, winner, reason }) {
+    if (ended) return;
+    const finished = same(winner, room.white_id) || same(winner, room.black_id);
+    // 掉线判胜时坐标可能是 -1，也可能是尚未生效的落子请求。
+    const disconnected = finished && (row === -1 || col === -1 || reason?.includes('掉线'));
+    if (!disconnected) {
+        if (!Number.isInteger(row) || !Number.isInteger(col) ||
+            row < 0 || row >= 15 || col < 0 || col >= 15 || board[row][col]) return;
+        board[row][col] = same(uid, room.white_id) ? 1 : 2;
+        moves++;
+        last = [row, col];
+        myTurn = !same(uid, room.uid);
+        if (!myTurn) clearMove();
+        $('screen').textContent = reason || '对局进行中';
+        draw();
+    }
+    if (finished) {
+        clearMove();
+        ended = true;
+        myTurn = false;
+        $('screen').textContent = disconnected ? '对局因掉线结束。' : '对局已结束。';
+        $('result').hidden = false;
+        $('result').textContent = same(winner, room.uid) ? '恭喜你，赢下了这一局！' : '本局惜败，下次再战。';
+    }
+    update();
+}
+
+function receiveChat(data) {
+    if (typeof data.message !== 'string') return;
+    const self = same(data.uid, room.uid);
+    if (self) {
+        clearTimeout(chatTimer);
+        $('chat-error').textContent = '';
+    }
+    $('chat-empty')?.remove();
+    const item = document.createElement('div');
+    item.className = self ? 'message self' : 'message';
+    const label = document.createElement('small');
+    label.textContent = self ? '你' : '对手';
+    const text = document.createElement('p');
+    text.textContent = data.message;
+    item.append(label, text);
+    $('messages').append(item);
+    $('messages').scrollTop = $('messages').scrollHeight;
+}
+
 socket.onmessage = event => {
-    let data;try { data=JSON.parse(event.data); } catch { $('screen').textContent='收到无法识别的消息';return; }
-    if (data.result===false || data.result==='false') {
-        if(data.optype==='chat') $('chat-error').textContent=data.reason || '发送失败';
-        else { pending=false;$('screen').textContent=data.reason || '操作失败';update(); } return;
+    if (destination) return;
+    let data;
+    try {
+        data = JSON.parse(event.data);
+    } catch {
+        $('screen').textContent = '收到无法识别的消息';
+        return;
     }
-    if (data.optype==='room_ready') {
-        if (room) return;
-        room=data;myTurn=same(room.uid,room.white_id);
-        $('room-id').textContent=`房间 #${room.room_id}`;
-        for (const color of ['white','black']) { $(color+'-id').textContent=`玩家 ${room[color+'_id']}`;$(color+'-label').textContent=same(room.uid,room[color+'_id'])?'· 你':'· 对手'; }
-        $('screen').textContent='对局开始，祝你落子从容。';update();
-    } else if (data.optype==='put_chess' && room && !ended) {
-        const {row,col}=data;
-        if(Number.isInteger(row)&&Number.isInteger(col)&&row>=0&&row<15&&col>=0&&col<15&&!board[row][col]) { board[row][col]=same(data.uid,room.white_id)?1:2;moves++;last=[row,col]; }
-        if(same(data.uid,room.uid)) pending=false;
-        myTurn=!same(data.uid,room.uid);
-        if(data.winner != null && String(data.winner)!=='0') { ended=true;myTurn=false;pending=false;$('result').hidden=false;$('result').textContent=same(data.winner,room.uid)?'恭喜你，赢下了这一局！':'本局惜败，下次再战。';$('screen').textContent=data.reason || '对局已结束'; }
-        draw();update();
-    } else if (data.optype==='chat' && room) {
-        $('chat-empty')?.remove();const item=document.createElement('div');item.className='message'+(same(data.uid,room.uid)?' self':'');
-        const label=document.createElement('small');label.textContent=same(data.uid,room.uid)?'你':'对手';const text=document.createElement('p');text.textContent=data.message;item.append(label,text);$('messages').append(item);$('messages').scrollTop=$('messages').scrollHeight;
-    }
+    if (!data || typeof data !== 'object') return;
+    if (data.result === false || data.result === 'false') return handleFailure(data);
+    if (data.result !== true && data.result !== 'true') return;
+    if (data.optype === 'room_ready') return startGame(data);
+    if (!room || !same(data.room_id, room.room_id) ||
+        (!same(data.uid, room.white_id) && !same(data.uid, room.black_id))) return;
+    if (data.optype === 'put_chess') receiveMove(data);
+    if (data.optype === 'chat') receiveChat(data);
 };
+
 $('chat-form').onsubmit = event => {
-    event.preventDefault();const message=$('chat-input').value.trim();
-    if(!message || !room || socket.readyState!==WebSocket.OPEN) return;
-    socket.send(JSON.stringify({optype:'chat',room_id:room.room_id,uid:room.uid,message}));$('chat-input').value='';$('chat-error').textContent='';
+    event.preventDefault();
+    const message = $('chat-input').value.trim();
+    if (!message || !room || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ optype: 'chat', room_id: room.room_id, uid: room.uid, message }));
+    $('chat-input').value = '';
+    $('chat-error').textContent = '';
+    clearTimeout(chatTimer);
+    chatTimer = setTimeout(() => {
+        $('chat-error').textContent = '尚未收到服务器的消息确认。';
+    }, 8000);
 };
-for(const id of ['leave','home-link']) $(id).onclick = event => { if(room&&!ended&&!confirm('对局尚未结束，离开将被判负。确定离开吗？')) event.preventDefault(); };
-window.addEventListener('pagehide',()=>socket.close());
-draw();update();
+
+for (const id of ['leave', 'home-link']) {
+    $(id).onclick = event => {
+        event.preventDefault();
+        if (room && !ended && socket.readyState === WebSocket.OPEN &&
+            !confirm('对局尚未结束，离开将被判负。确定离开吗？')) return;
+        leaveRoom($(id).href);
+    };
+}
+window.addEventListener('pagehide', () => socket.close());
+draw();
+update();
