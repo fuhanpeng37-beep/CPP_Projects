@@ -382,6 +382,10 @@ private:
         if (ssp.get() == nullptr)
             return;
 
+        // 确认当前连接属于大厅中的在线玩家
+        if (_online_manager.Get_conn_from_game_hall(ssp->Get_uid()) != conn)
+            return;
+
         // 2.将用户从游戏大厅中移除
         _online_manager.Exit_game_hall(ssp->Get_uid());
 
@@ -394,6 +398,10 @@ private:
         // 1.获取当前用户的session指针
         session_ptr ssp = Get_session_ptr_by_cookie(conn);
         if (ssp.get() == nullptr)
+            return;
+
+        // 确认当前连接属于大厅中的在线玩家
+        if (_online_manager.Get_conn_from_game_hall(ssp->Get_uid()) != conn)
             return;
 
         // 2.获取请求信息
