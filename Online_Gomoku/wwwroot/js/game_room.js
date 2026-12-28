@@ -3,7 +3,11 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('chess'),
     ctx = canvas.getContext('2d');
 const board = Array.from({ length: 15 }, () => Array(15).fill(0));
+const readyDialog = $('ready-dialog');
+const resultDialog = $('result-dialog');
 let room = null,
+    started = false,
+    readyPending = false,
     myTurn = false,
     ended = false,
     pending = false,
@@ -94,7 +98,7 @@ function update() {
     $('moves').textContent = `已落子 ${moves} 手`;
     $('turn').textContent = ended
         ? '对局已结束'
-        : !connected
+        : !connected || !started
           ? '等待双方就绪'
           : pending
             ? '落子确认中…'
@@ -104,7 +108,7 @@ function update() {
     canvas.setAttribute('aria-disabled', String(!connected || ended || !myTurn || pending));
 }
 function put(row, col) {
-    if (!room || ended || !myTurn || pending || socket.readyState !== WebSocket.OPEN) return;
+    if (!started || ended || !myTurn || pending || socket.readyState !== WebSocket.OPEN) return;
     if (row < 0 || row > 14 || col < 0 || col > 14 || board[row][col]) return;
     socket.send(JSON.stringify({ optype: 'put_chess', room_id: room.room_id, uid: room.uid, row, col }));
     pending = true;
@@ -153,7 +157,10 @@ socket.onclose = () => {
     clearTimeout(chatTimer);
     update();
     if (destination) location.replace(destination);
-    else if (!ended) $('screen').textContent = '连接已断开，请返回大厅。';
+    else if (!ended) {
+        readyDialog.close();
+        $('screen').textContent = '连接已断开，请返回大厅。';
+    }
 };
 
 function handleFailure({ optype, reason }) {
@@ -170,6 +177,10 @@ function handleFailure({ optype, reason }) {
         const url = login ? '/login.html' : '/game_hall.html';
         nextNotice(url, message, true);
         leaveRoom(url);
+    } else if (readyDialog.open) {
+        readyPending = false;
+        renderReady();
+        $('ready-hint').textContent = reason || '准备失败，请重试。';
     } else if (optype === 'chat') {
         clearTimeout(chatTimer);
         $('chat-error').textContent = reason || '发送失败';
@@ -180,7 +191,7 @@ function handleFailure({ optype, reason }) {
     }
 }
 
-function startGame(data) {
+function enterRoom(data) {
     if (room) return;
     const { room_id, uid, white_id, black_id } = data;
     if (
@@ -192,14 +203,61 @@ function startGame(data) {
         return;
     }
     room = data;
-    myTurn = same(uid, white_id);
+
     $('room-id').textContent = `房间 #${room_id}`;
     for (const color of ['white', 'black']) {
         const player = room[color + '_id'];
         $(color + '-id').textContent = `玩家 ${player}`;
         $(color + '-label').textContent = same(uid, player) ? '你' : '对手';
     }
-    $('screen').textContent = data.reason || '游戏房间准备完毕';
+    $('screen').textContent = '双方准备后开始对局';
+    renderReady();
+    readyDialog.showModal();
+    update();
+}
+
+function renderReady() {
+    const white = same(room.uid, room.white_id);
+    const mine = white ? room.white_ready : room.black_ready;
+    for (const color of ['white', 'black']) {
+        const badge = $(color + '-ready');
+        const ready = room[color + '_ready'] === true;
+        badge.textContent = ready ? '已准备' : '未准备';
+        badge.classList.toggle('ready', ready);
+    }
+    $('ready').disabled = mine || readyPending;
+    $('ready').textContent = mine ? '已准备' : readyPending ? '确认中…' : '准备';
+    $('ready-hint').textContent = mine
+        ? `你执${white ? '白' : '黑'}棋，正在等待对手准备…`
+        : `你执${white ? '白' : '黑'}棋，双方准备后白棋先行`;
+}
+
+$('ready').onclick = () => {
+    if ($('ready').disabled || socket.readyState !== WebSocket.OPEN || destination) return;
+    socket.send(JSON.stringify({ optype: 'player_ready', room_id: room.room_id }));
+    readyPending = true;
+    renderReady();
+};
+readyDialog.oncancel = (event) => event.preventDefault();
+$('cancel-ready').onclick = () => leaveRoom('/game_hall.html');
+resultDialog.onclose = () => {
+    if (resultDialog.returnValue === 'hall') leaveRoom('/game_hall.html');
+};
+
+function handlePreparation(data) {
+    if (started || ended) return;
+    if (data.optype === 'game_cancel') {
+        ended = true;
+        nextNotice('/game_hall.html', data.reason || '对局已取消');
+        return leaveRoom('/game_hall.html');
+    }
+    room.white_ready = data.white_ready;
+    room.black_ready = data.black_ready;
+    if (data.optype === 'ready_update') return renderReady();
+    started = true;
+    readyDialog.close();
+    myTurn = same(room.uid, room.white_id);
+    $('screen').textContent = data.reason || '双方已准备，白棋先行';
     update();
 }
 
@@ -237,6 +295,13 @@ function receiveMove({ row, col, uid, winner, reason }) {
         $('result').textContent = same(winner, room.uid)
             ? '恭喜你，赢下了这一局！'
             : '本局惜败，下次再战。';
+        const won = same(winner, room.uid);
+        resultDialog.classList.toggle('win', won);
+        $('winner-color').textContent = same(winner, room.white_id) ? '白棋获胜' : '黑棋获胜';
+        $('result-title').textContent = won ? '你赢了！' : '本局惜败';
+        $('result-detail').textContent =
+            (disconnected ? '对手已离开' : '五子连珠') + ` · 共 ${moves} 手`;
+        resultDialog.showModal();
     }
     update();
 }
@@ -272,13 +337,12 @@ socket.onmessage = (event) => {
     if (!data || typeof data !== 'object') return;
     if (data.result === false) return handleFailure(data);
     if (data.result !== true) return;
-    if (data.optype === 'room_ready') return startGame(data);
-    if (
-        !room ||
-        !same(data.room_id, room.room_id) ||
-        (!same(data.uid, room.white_id) && !same(data.uid, room.black_id))
-    )
-        return;
+    if (data.optype === 'room_ready') return enterRoom(data);
+    if (!room || !same(data.room_id, room.room_id)) return;
+    // 准备与取消事件只有房间号，没有玩家 uid。
+    if (['ready_update', 'game_start', 'game_cancel'].includes(data.optype))
+        return handlePreparation(data);
+    if (!started || (!same(data.uid, room.white_id) && !same(data.uid, room.black_id))) return;
     if (data.optype === 'put_chess') receiveMove(data);
     if (data.optype === 'chat') receiveChat(data);
 };
@@ -301,7 +365,7 @@ for (const id of ['leave', 'home-link']) {
     $(id).onclick = (event) => {
         event.preventDefault();
         const url = $(id).href;
-        if (!room || ended || socket.readyState !== WebSocket.OPEN) return leaveRoom(url);
+        if (!started || ended || socket.readyState !== WebSocket.OPEN) return leaveRoom(url);
         leaveDialog.returnValue = 'stay';
         leaveDialog.onclose = () => {
             if (leaveDialog.returnValue === 'leave') leaveRoom(url);

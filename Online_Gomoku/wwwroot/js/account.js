@@ -25,6 +25,7 @@ async function loadUser() {
         $('rate').textContent =
             (data.total_count ? (100 * data.win_count) / data.total_count : 0).toFixed(1) + '%';
         $('details').hidden = false;
+        $('logout').hidden = false;
         $('status').hidden = true;
     } catch {
         if (page === 'info') $('status').textContent = '加载失败，请刷新重试。';
@@ -71,3 +72,28 @@ async function submit(event) {
 }
 if (page === 'index' || page === 'info') loadUser();
 else $(page + 'Form').addEventListener('submit', submit);
+
+if (page === 'info') {
+    $('logout').onclick = async function () {
+        this.disabled = true;
+        this.textContent = '退出中…';
+        try {
+            const response = await fetch('/Logout', { method: 'POST', credentials: 'same-origin' });
+            const data = await response.json().catch(() => null);
+            if (!response.ok || data?.result !== true) {
+                notify(data?.reason || '服务器未确认退出，请稍后重试。', true);
+                return;
+            }
+            nextNotice('/login.html', '已退出登录');
+            location.replace('/login.html');
+        } catch {
+            notify('连接失败，请重试。', true);
+        } finally {
+            this.disabled = false;
+            this.textContent = '退出登录';
+        }
+    };
+}
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted && (page === 'index' || page === 'info')) location.reload();
+});

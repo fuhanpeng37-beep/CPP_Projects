@@ -49,6 +49,7 @@ nav,
 .player small,
 .meta,
 #chat-form,
+dialog .actions,
 dialog form div {
     display: flex;
     align-items: center;
@@ -390,6 +391,7 @@ dialog::backdrop {
 dialog p {
     margin: 0 0 26px;
 }
+dialog .actions,
 dialog form div {
     gap: 12px;
 }
@@ -724,4 +726,47 @@ canvas[aria-disabled='true'] {
     .room:has(#toast:not([hidden])) .logo {
         visibility: hidden;
     }
+}
+
+#logout {
+    margin: auto;
+    width: 100%;
+}
+#ready-dialog .players {
+    margin: 6px 0 18px;
+}
+#ready-dialog .player {
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 4px;
+}
+#ready-dialog b {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 18px;
+}
+#ready-dialog .player span,
+#winner-color {
+    border-radius: 20px;
+    padding: 3px 12px;
+    background: #fffaf0;
+    font-size: 15px;
+}
+#ready-dialog .player .ready {
+    background: #e4f6cb;
+    color: #386420;
+}
+#winner-color {
+    display: block;
+    width: fit-content;
+    margin: 0 auto 14px;
+    background: #ffdf8c;
+    border: 1px solid #df9636;
+}
+#result-dialog h1 {
+    margin: 0 0 10px;
+}
+#result-dialog.win h1 {
+    color: #bb4600;
 }

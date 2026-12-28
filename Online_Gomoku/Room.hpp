@@ -12,26 +12,88 @@
 
 typedef enum
 {
-    GAME_START,
-    GAME_OVER
+    GAME_WAIT,  // 等待双方准备
+    GAME_START, // 游戏进行中
+    GAME_OVER   // 游戏结束
 } Room_statu;
 
 class Room
 {
 public:
     Room(uint64_t room_id, Table_user *table_user, Online_manager *online_manager)
-        : _room_id(room_id), _room_statu(GAME_START), _player_count(0),
+        : _room_id(room_id), _room_statu(GAME_WAIT), _player_count(0),
           _table_user(table_user), _online_manager(online_manager),
           _board(BOARD_ROW, std::vector<int>(BOARD_ROW, 0))
     {
         DLOG("%lu 房间创建成功！", _room_id);
     }
 
+    // 处理玩家准备动作
+    Json::Value Ready_handler(Json::Value &req)
+    {
+        Json::Value resp;
+        resp["optype"] = "ready_update";
+        resp["room_id"] = (Json::UInt64)_room_id;
+
+        // 1.判断房间是否处于等待状态
+        if (_room_statu != GAME_WAIT)
+        {
+            resp["result"] = false;
+            resp["reason"] = "当前房间不处于准备阶段!";
+            return resp;
+        }
+
+        // 2.获取当前玩家id
+        uint64_t uid = req["uid"].asUInt64();
+
+        // 3.设置对应玩家的准备状态
+        if (uid == _white_id)
+            _white_ready = true;
+        else if (uid == _black_id)
+            _black_ready = true;
+        else
+        {
+            resp["result"] = false;
+            resp["reason"] = "该玩家不属于当前房间!";
+            return resp;
+        }
+
+        // 4.返回双方准备状态
+        resp["result"] = true;
+        resp["white_ready"] = _white_ready;
+        resp["black_ready"] = _black_ready;
+
+        // 5.判断双方是否都已准备并在线
+        if (_white_ready && _black_ready &&
+            _online_manager->Is_in_game_room(_white_id) &&
+            _online_manager->Is_in_game_room(_black_id))
+        {
+            _room_statu = GAME_START;
+            resp["optype"] = "game_start";
+            resp["reason"] = "双方准备完毕，游戏开始!";
+        }
+        else
+        {
+            resp["reason"] = "等待对方准备!";
+        }
+
+        return resp;
+    }
+
     // 处理下棋动作
     Json::Value Chess_handler(Json::Value &req)
     {
-
         Json::Value resp;
+
+        // 0.判断双方是否准备完毕
+        if (_room_statu == GAME_WAIT)
+        {
+            resp["optype"] = "put_chess";
+            resp["result"] = false;
+            resp["reason"] = "请等待双方准备完毕!";
+            return resp;
+        }
+
         // 1.判断游戏是否结束
         if (_room_statu == GAME_OVER)
         {
@@ -122,6 +184,17 @@ public:
     void Player_exit_handler(uint64_t uid)
     {
         Json::Value resp;
+
+        // 1.准备阶段退出，取消对局，不扣分
+        if (_room_statu == GAME_WAIT)
+        {
+            resp["optype"] = "game_cancel";
+            resp["result"] = true;
+            resp["reason"] = "对方已退出，对局取消!";
+            resp["room_id"] = (Json::UInt64)_room_id;
+            _room_statu = GAME_OVER;
+        }
+
         // 如果是在游戏进行时退出,则对方获胜
         if (_room_statu == GAME_START)
         {
@@ -138,7 +211,8 @@ public:
         }
         _player_count--;
         // 广播掉线信息
-        Boardcast(resp);
+        if (!resp.isNull())
+            Boardcast(resp);
     }
 
     // 总请求的处理,在函数内部，根据不同的请求类型，调用不同的处理函数，得到相应的广播响应
@@ -156,7 +230,11 @@ public:
             return Boardcast(resp);
         }
         // 2.根据不同的请求类型，调用不同的处理函数
-        if (req["optype"] == "put_chess")
+        if (req["optype"] == "player_ready")
+        {
+            resp = Ready_handler(req);
+        }
+        else if (req["optype"] == "put_chess")
         {
             resp = Chess_handler(req);
             // 如果有人获胜，则更新数据库用户数据
@@ -212,6 +290,16 @@ public:
     Room_statu Get_room_statu()
     {
         return _room_statu;
+    }
+
+    bool Get_white_ready()
+    {
+        return _white_ready;
+    }
+
+    bool Get_black_ready()
+    {
+        return _black_ready;
     }
 
     int Get_player_count()
@@ -298,6 +386,8 @@ private:
     int _player_count;
     uint64_t _white_id = 0;
     uint64_t _black_id = 0;
+    bool _white_ready = false; // 白棋玩家准备状态
+    bool _black_ready = false; // 黑棋玩家准备状态
     Table_user *_table_user;
     Online_manager *_online_manager;
     std::vector<std::vector<int>> _board;

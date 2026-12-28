@@ -65,6 +65,36 @@
                 <p class="error" id="chat-error" role="status"></p>
             </section>
             <p id="screen" role="status">正在连接房间…</p>
+            <dialog id="ready-dialog" aria-labelledby="ready-title">
+                <h1 id="ready-title">匹配成功</h1>
+                <section class="players">
+                    <div class="player">
+                        <b><i class="stone white"></i>白棋</b>
+                        <span id="white-ready"></span>
+                    </div>
+                    <strong>VS</strong>
+                    <div class="player">
+                        <b><i class="stone black"></i>黑棋</b>
+                        <span id="black-ready"></span>
+                    </div>
+                </section>
+                <p id="ready-hint" role="status"></p>
+                <div class="actions">
+                    <button class="btn" id="cancel-ready">返回大厅</button>
+                    <button class="primary" id="ready" autofocus>准备</button>
+                </div>
+            </dialog>
+            <dialog id="result-dialog" aria-labelledby="result-title" aria-describedby="result-detail">
+                <form method="dialog">
+                    <span id="winner-color"></span>
+                    <h1 id="result-title"></h1>
+                    <p id="result-detail"></p>
+                    <div>
+                        <button class="btn" value="review" autofocus>查看棋盘</button>
+                        <button class="primary" value="hall">返回大厅</button>
+                    </div>
+                </form>
+            </dialog>
             <dialog id="leave-dialog" aria-labelledby="question">
                 <form method="dialog">
                     <h1 id="question">确定离开对局？</h1>

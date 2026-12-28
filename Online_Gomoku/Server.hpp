@@ -204,6 +204,59 @@ private:
         return false;
     }
 
+    // 退出登录处理
+    void logout_handler(wsserver_t::connection_ptr &conn)
+    {
+        // 1.获取请求中的cookie信息
+        std::string cookie_str = conn->get_request_header("Cookie");
+
+        // 2.从cookie中获取ssid
+        std::string ssid_str;
+        if (Get_cookie_val(cookie_str, "SSID", ssid_str) &&
+            !ssid_str.empty() &&
+            ssid_str.find_first_not_of("0123456789") == std::string::npos)
+        {
+            uint64_t ssid = 0;
+            try
+            {
+                ssid = std::stoull(ssid_str);
+            }
+            catch (const std::exception &)
+            {
+                ssid = 0;
+            }
+
+            // 3.获取session指针
+            session_ptr ssp = _session_manager.Get_session_ptr(ssid);
+            if (ssp.get() != nullptr)
+            {
+                uint64_t uid = ssp->Get_uid();
+
+                // 4.判断用户是否仍在大厅或游戏房间中
+                if (_online_manager.Is_in_game_hall(uid) ||
+                    _online_manager.Is_in_game_room(uid))
+                {
+                    return http_resp(conn, false,
+                                     "请先退出游戏大厅或游戏房间!",
+                                     websocketpp::http::status_code::bad_request);
+                }
+
+                // 5.删除服务器中的session
+                _session_manager.Remove_session(ssid);
+
+                DLOG("用户 %lu 退出登录成功!", uid);
+            }
+        }
+
+        // 6.清除浏览器中的cookie
+        conn->append_header("Set-Cookie",
+                            "SSID=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+
+        // 7.返回退出登录成功应答
+        return http_resp(conn, true, "退出登录成功!",
+                         websocketpp::http::status_code::ok);
+    }
+
     // 获取用户信息处理
     void info_handler(wsserver_t::connection_ptr &conn)
     {
@@ -396,6 +449,13 @@ private:
             return ws_resp(conn, "room_ready", false, "找不到你的房间信息!");
         }
 
+        // 新增：判断房间是否已经结束
+        if (rp->Get_room_statu() == GAME_OVER)
+        {
+            DLOG("该房间已结束!");
+            return ws_resp(conn, "room_ready", false, "该对局已结束，请重新匹配!");
+        }
+
         // 4.将当前用户添加到游戏房间
         _online_manager.Enter_game_room(ssp->Get_uid(), conn);
 
@@ -411,6 +471,10 @@ private:
         resp["uid"] = (Json::UInt64)ssp->Get_uid();
         resp["white_id"] = (Json::UInt64)rp->Get_white_id();
         resp["black_id"] = (Json::UInt64)rp->Get_black_id();
+        // 新增双方准备状态
+        resp["white_ready"] = rp->Get_white_ready();
+        resp["black_ready"] = rp->Get_black_ready();
+
         std::string body;
         Json_Util::Serialize(resp, body);
         conn->send(body);
@@ -421,6 +485,10 @@ private:
         // 1.获取当前用户的session指针
         session_ptr ssp = Get_session_ptr_by_cookie(conn);
         if (ssp.get() == nullptr)
+            return;
+
+        // 在移除在线用户之前，也要验证连接归属，避免被拒绝的重复连接关闭时误删正常玩家。
+        if (_online_manager.Get_conn_from_game_room(ssp->Get_uid()) != conn)
             return;
 
         // 2.将用户从在线管理中删除
@@ -458,7 +526,16 @@ private:
             return ws_resp(conn, "unknow", false, "请求信息解析失败!");
         }
 
-        //4.通过房间模块进行消息处理
+        // 4.确认当前连接属于该玩家
+        uint64_t uid = ssp->Get_uid();
+
+        if (_online_manager.Get_conn_from_game_room(uid) != conn)
+            return;
+
+        // 5.使用session中真实的用户id
+        req_json["uid"] = (Json::UInt64)uid;
+
+        // 6.通过房间模块进行消息处理
         return rp->Request_handler(req_json);
     }
 
@@ -474,6 +551,8 @@ private:
             return login_handler(conn);
         else if ((method == "post" || method == "POST") && uri == "/Register")
             return register_handler(conn);
+        else if ((method == "post" || method == "POST") && uri == "/Logout")
+            return logout_handler(conn);
         else if ((method == "get" || method == "GET") && uri == "/Info")
             return info_handler(conn);
         else

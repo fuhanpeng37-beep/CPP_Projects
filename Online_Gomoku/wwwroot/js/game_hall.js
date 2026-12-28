@@ -122,7 +122,6 @@ async function connect() {
             if (socket !== current) return;
             socket = null;
             if (state === 'matched') {
-                nextNotice('/game_room.html', '匹配成功');
                 location.replace('/game_room.html');
                 return;
             }

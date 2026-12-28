@@ -16,7 +16,7 @@ typedef websocketpp::server<websocketpp::config::asio> wsserver_t;
 typedef enum
 {
     LOGIN,
-    UNLOGIN 
+    UNLOGIN
 } ss_statu;
 
 class Session
@@ -118,51 +118,58 @@ public:
         // 但当用户进入游戏大厅或游戏房间之后，这个session就应该永久存在
         // 但当用户退出游戏大厅或游戏房间之后，这个session就应该在指定时间无通信后自动删除
 
+        // 1.获取session指针
         session_ptr ssp = Get_session_ptr(ssid);
         if (ssp.get() == nullptr)
             return;
+
+        // 2.取消原有定时任务
         wsserver_t::timer_ptr tp = ssp->Get_timer();
-
-        // 1.在session永久存在的时候(tp.get() == nullptr)，设置时间为永久
-        if (tp.get() == nullptr && ms == SESSION_FOREVER)
+        if (tp.get() != nullptr)
         {
+            tp->cancel();
+            ssp->Set_timer(wsserver_t::timer_ptr());
+        }
+
+        // 3.如果设置为永久存在，则无需创建定时任务
+        if (ms == SESSION_FOREVER)
             return;
-        }
-        // 2.在session永久存在的时候(tp.get() == nullptr)，设置删除时间为指定时间
-        else if (tp.get() == nullptr && ms != SESSION_FOREVER)
-        {
-            wsserver_t::timer_ptr tmp_tp = _server->set_timer(ms, std::bind(&Session_manager::Remove_session, this, ssid));
-            ssp->Set_timer(tmp_tp);
-        }
-        // 3.在session不为永久存在的时候(tp.get() != nullptr)，设置时间为永久
-        else if (tp.get() != nullptr && ms == SESSION_FOREVER)
-        {
-            // 直接将定时时间取消，会导致定时任务被直接执行，导致session被删除
-            // 所以还要重新给session管理添加原来的session
-            tp->cancel();
-            ssp->Set_timer(wsserver_t::timer_ptr());
-            // 因为tp->cancel();不是立即执行的
-            // 如果使用_session.insert(std::make_pair(ssid, ssp));添加原来的session
-            // 可能会出现先添加后取消的情况，所以需要使用定时器加互斥锁来添加原来的session
-            _server->set_timer(0, std::bind(&Session_manager::Append_session, this, ssp));
-        }
-        // 4.在session不为永久存在的时候(tp.get() != nullptr)，重置删除时间为指定时间
-        // 即先把原来的删除后重新设置
-        else if (tp.get() != nullptr && ms != SESSION_FOREVER)
-        {
-            tp->cancel();
-            ssp->Set_timer(wsserver_t::timer_ptr());
-            _server->set_timer(0, std::bind(&Session_manager::Append_session, this, ssp));
 
-            wsserver_t::timer_ptr tmp_tp = _server->set_timer(ms, std::bind(&Session_manager::Remove_session, this, ssid));
-            ssp->Set_timer(tmp_tp);
-        }
+        // 4.创建新的定时任务
+        wsserver_t::timer_ptr tmp_tp = _server->set_timer(
+            ms,
+            [this, ssid](const websocketpp::lib::error_code &ec)
+            {
+                // 定时任务被取消时，不删除session
+                if (ec)
+                    return;
+
+                // 正常超时，删除session
+                Remove_session(ssid);
+            });
+
+        // 5.保存新的定时器
+        ssp->Set_timer(tmp_tp);
     }
 
+    // 删除session
     void Remove_session(uint64_t ssid)
     {
         std::unique_lock<std::mutex> lock(_mutex);
-        _session.erase(ssid);
+
+        auto pos = _session.find(ssid);
+        if (pos == _session.end())
+            return;
+
+        // 取消定时任务
+        wsserver_t::timer_ptr tp = pos->second->Get_timer();
+        if (tp.get() != nullptr)
+            tp->cancel();
+
+        // 删除session
+        _session.erase(pos);
+
+        DLOG("session %lu 删除成功!", ssid);
     }
 
     ~Session_manager()
