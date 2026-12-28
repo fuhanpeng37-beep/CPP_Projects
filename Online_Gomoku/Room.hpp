@@ -28,6 +28,20 @@ public:
         DLOG("%lu 房间创建成功！", _room_id);
     }
 
+    void Set_ready_timer(const wsserver_t::timer_ptr &timer)
+    {
+        _ready_timer = timer;
+    }
+
+    void Stop_ready_timer()
+    {
+        if (_ready_timer)
+        {
+            _ready_timer->cancel();
+            _ready_timer.reset();
+        }
+    }
+
     // 处理玩家准备动作
     Json::Value Ready_handler(Json::Value &req)
     {
@@ -69,6 +83,7 @@ public:
             _online_manager->Is_in_game_room(_black_id))
         {
             _room_statu = GAME_START;
+            Stop_ready_timer();
             resp["optype"] = "game_start";
             resp["reason"] = "双方准备完毕，游戏开始!";
         }
@@ -180,21 +195,23 @@ public:
         return resp;
     }
 
-    // 处理玩家退出
+    void Cancel_wait(const std::string &reason)
+    {
+        _room_statu = GAME_OVER;
+        Stop_ready_timer();
+        _player_count = 0;
+        Json::Value resp;
+        resp["optype"] = "game_cancel";
+        resp["result"] = true;
+        resp["reason"] = reason;
+        resp["room_id"] = (Json::UInt64)_room_id;
+        Boardcast(resp);
+    }
+
+    // 准备阶段由房间管理器统一取消，此处只处理开局后的退出。
     void Player_exit_handler(uint64_t uid)
     {
         Json::Value resp;
-
-        // 1.准备阶段退出，取消对局，不扣分
-        if (_room_statu == GAME_WAIT)
-        {
-            resp["optype"] = "game_cancel";
-            resp["result"] = true;
-            resp["reason"] = "对方已退出，对局取消!";
-            resp["room_id"] = (Json::UInt64)_room_id;
-            _room_statu = GAME_OVER;
-        }
-
         // 如果是在游戏进行时退出,则对方获胜
         if (_room_statu == GAME_START)
         {
@@ -383,6 +400,7 @@ private:
 private:
     uint64_t _room_id;
     Room_statu _room_statu;
+    wsserver_t::timer_ptr _ready_timer;
     int _player_count;
     uint64_t _white_id = 0;
     uint64_t _black_id = 0;
@@ -398,8 +416,8 @@ using Room_ptr = std::shared_ptr<Room>;
 class Room_manager
 {
 public:
-    Room_manager(Table_user *table_user, Online_manager *online_manager)
-        : _next_rid(1), _table_user(table_user), _online_manager(online_manager)
+    Room_manager(Table_user *table_user, Online_manager *online_manager, wsserver_t *server)
+        : _server(server), _next_rid(1), _table_user(table_user), _online_manager(online_manager)
     {
         DLOG("房间管理模块初始化完毕!");
     }
@@ -443,7 +461,14 @@ public:
         _uid_to_rid.insert(std::make_pair(uid1, _next_rid));
         _uid_to_rid.insert(std::make_pair(uid2, _next_rid));
 
-        _next_rid++;
+        // 从创建房间开始计时，即使双方都没连上 /room 也能回收。
+        const uint64_t rid = _next_rid++;
+        rp->Set_ready_timer(_server->set_timer(READY_TIMEOUT_MS,
+            [this, rid](const websocketpp::lib::error_code &ec)
+            {
+                if (!ec)
+                    Cancel_waiting_room(rid, "准备超时，对局取消，请重新匹配!");
+            }));
         return rp;
     }
 
@@ -473,46 +498,38 @@ public:
         return pos->second;
     }
 
-    // 销毁房间类指针
-    void Remove_room(uint64_t rid)
+    // 超时、主动退出走同一条路径。先移除索引，再在锁外通知客户端。
+    void Cancel_waiting_room(uint64_t rid, const std::string &reason)
     {
-        // 因为房间指针使用的是shared_ptr智能指针，所以我们只需要将_rooms里的键值对移除
-        // shared_ptr的计数器会--，当计数器变为0时，智能指针会自动销毁
-
-        // // 1.通过房间id查找房间类指针
-        // Room_ptr rp = Get_room_by_rid(rid);
-        // if (rp.get() == nullptr)
-        //     return;
-
-        // std::unique_lock<std::mutex> lock(_mutex);
-        // // 2.通过房间类指针移除_uid_to_rid中玩家id与房间id的对应关系
-        // _uid_to_rid.erase(rp->Get_black_id());
-        // _uid_to_rid.erase(rp->Get_white_id());
-
-        // 3.移除房间_rooms里的键值对
-        _rooms.erase(rid);
+        Room_ptr rp;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            auto it = _rooms.find(rid);
+            if (it == _rooms.end() || it->second->Get_room_statu() != GAME_WAIT)
+                return;
+            rp = it->second;
+            Erase_mapping_locked(rp->Get_white_id(), rid);
+            Erase_mapping_locked(rp->Get_black_id(), rid);
+            _rooms.erase(it);
+        }
+        rp->Cancel_wait(reason);
     }
 
-    // 删除房间内的指定玩家，无玩家时销毁房间，玩家掉线时调用
     void Remove_user_in_room(uint64_t uid)
     {
-        // 1.通过玩家id查找房间类指针
         Room_ptr rp = Get_room_by_uid(uid);
-        if (rp.get() == nullptr)
+        if (!rp)
             return;
 
-        // 2.处理房间内玩家的退出操作
+        const uint64_t rid = rp->Get_room_id();
+        if (rp->Get_room_statu() == GAME_WAIT)
+            return Cancel_waiting_room(rid, "对方已退出，对局取消!");
+
         rp->Player_exit_handler(uid);
-
-        // 3.删除该玩家和房间的映射
-        {
-            std::unique_lock<std::mutex> lock(_mutex);
-            _uid_to_rid.erase(uid);
-        }
-
-        // 4.无玩家时销毁房间
+        std::lock_guard<std::mutex> lock(_mutex);
+        Erase_mapping_locked(uid, rid);
         if (rp->Get_player_count() == 0)
-            Remove_room(rp->Get_room_id());
+            _rooms.erase(rid);
     }
 
     ~Room_manager()
@@ -521,6 +538,18 @@ public:
     }
 
 private:
+    // 调用方持有 _mutex，避免旧房间清理时误删新房间的映射。
+    void Erase_mapping_locked(uint64_t uid, uint64_t rid)
+    {
+        auto it = _uid_to_rid.find(uid);
+        if (it != _uid_to_rid.end() && it->second == rid)
+            _uid_to_rid.erase(it);
+    }
+
+    static constexpr long READY_TIMEOUT_MS = 30000;
+    
+private:
+    wsserver_t *_server;
     uint64_t _next_rid; // 房间id计数器*
     std::mutex _mutex;
     Table_user *_table_user;

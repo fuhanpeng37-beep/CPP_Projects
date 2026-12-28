@@ -145,6 +145,7 @@ canvas.onkeydown = (event) => {
 function leaveRoom(url) {
     if (destination) return;
     destination = url;
+    clearTimeout(readyTimer);
     if (socket.readyState === WebSocket.CLOSED) location.replace(url);
     else socket.close();
 }
@@ -154,6 +155,7 @@ socket.onopen = () => {
     update();
 };
 socket.onclose = () => {
+    clearTimeout(readyTimer);
     clearMove();
     clearTimeout(chatTimer);
     update();
@@ -214,7 +216,36 @@ function enterRoom(data) {
     $('screen').textContent = '双方准备后开始对局';
     renderReady();
     readyDialog.showModal();
+    startReadyClock();
     update();
+}
+
+let readyTimer;
+function startReadyClock() {
+    const duration = 30000;
+    let matchedAt = performance.timeOrigin;
+    try {
+        const saved = Number(sessionStorage.getItem('sunny-matched-at'));
+        sessionStorage.removeItem('sunny-matched-at');
+        if (saved > 0 && saved <= Date.now()) matchedAt = saved;
+    } catch {
+        // 无法读取大厅时间时，从房间页面开始加载时计时。
+    }
+    const deadline = matchedAt + duration;
+    function tick() {
+        const left = Math.max(0, deadline - Date.now());
+        $('ready-seconds').textContent = Math.ceil(left / 1000);
+        $('ready-fill').style.transform = `scaleX(${Math.min(1, left / duration)})`;
+        $('ready-clock').classList.toggle('urgent', left <= 5000);
+        if (left > 0) {
+            readyTimer = setTimeout(tick, Math.min(250, left));
+        } else {
+            // 由服务端决定最终开局或取消，避免与最后一刻的准备消息冲突。
+            $('ready').disabled = true;
+            $('ready-hint').textContent = '准备时间已到，等待服务器确认…';
+        }
+    }
+    tick();
 }
 
 function renderReady() {
@@ -226,6 +257,7 @@ function renderReady() {
         badge.textContent = ready ? '已准备' : '未准备';
         badge.classList.toggle('ready', ready);
     }
+    if ($('ready-seconds').textContent === '0') return;
     $('ready').disabled = mine || readyPending;
     $('ready').textContent = mine ? '已准备' : readyPending ? '确认中…' : '准备';
     $('ready-hint').textContent = mine
@@ -256,6 +288,7 @@ function handlePreparation(data) {
     room.black_ready = data.black_ready;
     if (data.optype === 'ready_update') return renderReady();
     started = true;
+    clearTimeout(readyTimer);
     readyDialog.close();
     myTurn = same(room.uid, room.white_id);
     $('screen').textContent = '';

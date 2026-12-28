@@ -22,7 +22,7 @@ public:
           _wsserver(),
           _table_user(host, user, password, database_name, port),
           _online_manager(),
-          _room_manager(&_table_user, &_online_manager),
+          _room_manager(&_table_user, &_online_manager, &_wsserver),
           _session_manager(&_wsserver),
           _match_manager(&_table_user, &_online_manager, &_room_manager)
     {
@@ -364,6 +364,11 @@ private:
             DLOG("该账号已登录");
             return ws_resp(conn, "hall_ready", false, "该账号已登录!");
         }
+
+        // 匹配后直接返回大厅（例如进房前刷新），取消尚未开始的旧对局。
+        Room_ptr waiting = _room_manager.Get_room_by_uid(ssp->Get_uid());
+        if (waiting)
+            _room_manager.Cancel_waiting_room(waiting->Get_room_id(), "对方已退出，对局取消!");
 
         // 3.将当前客户端连接加入游戏大厅
         _online_manager.Enter_game_hall(ssp->Get_uid(), conn);

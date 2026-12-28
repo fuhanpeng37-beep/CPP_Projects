@@ -79,6 +79,12 @@ function handleMessage(data) {
             notify('停止匹配');
             break;
         case 'match_success':
+            // 房间创建时已开始计时，跨页面保留匹配成功时间。
+            try {
+                sessionStorage.setItem('sunny-matched-at', String(Date.now()));
+            } catch {
+                // 禁用存储时由房间页估算剩余时间。
+            }
             setState('matched');
             showStatus('匹配成功，正在进入房间…');
             // 服务端会拒绝仍在大厅的玩家，等关闭握手完成再进房间。
