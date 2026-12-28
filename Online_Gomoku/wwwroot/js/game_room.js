@@ -92,6 +92,7 @@ function clearMove() {
 
 function update() {
     const connected = socket.readyState === WebSocket.OPEN && room;
+    for (const button of $('quick-chat').children) button.disabled = !connected;
     $('chat-input').disabled = !connected;
     $('chat-send').disabled = !connected;
     $('turn').hidden = ended;
@@ -257,7 +258,7 @@ function handlePreparation(data) {
     started = true;
     readyDialog.close();
     myTurn = same(room.uid, room.white_id);
-    $('screen').textContent = data.reason || '双方已准备，白棋先行';
+    $('screen').textContent = '';
     update();
 }
 
@@ -282,7 +283,7 @@ function receiveMove({ row, col, uid, winner, reason }) {
         last = [row, col];
         myTurn = !same(uid, room.uid);
         if (!myTurn) clearMove();
-        $('screen').textContent = reason || '对局进行中';
+        $('screen').textContent = '';
         draw();
     }
     if (finished) {
@@ -301,9 +302,79 @@ function receiveMove({ row, col, uid, winner, reason }) {
         $('result-title').textContent = won ? '你赢了！' : '本局惜败';
         $('result-detail').textContent =
             (disconnected ? '对手已离开' : '五子连珠') + ` · 共 ${moves} 手`;
+        chatSheet.close();
         resultDialog.showModal();
     }
     update();
+}
+
+const mobile = matchMedia('(max-width: 850px)');
+const chatSheet = $('chat-sheet');
+const panel = $('chat-panel');
+const messages = $('messages');
+const bubble = document.createElement('button');
+bubble.id = 'chat-bubble';
+bubble.className = 'mobile-chat';
+bubble.hidden = true;
+bubble.append(document.createElement('span'));
+let unread = 0, bubbleTimer;
+
+function markRead() {
+    unread = 0;
+    $('unread').hidden = true;
+    bubble.hidden = true;
+    clearTimeout(bubbleTimer);
+}
+
+function fitKeyboard() {
+    if (!chatSheet.open || !window.visualViewport) return;
+    const view = window.visualViewport;
+    chatSheet.style.setProperty('--visible-height', Math.max(0, view.height - 24) + 'px');
+    chatSheet.style.bottom = Math.max(0, innerHeight - view.height - view.offsetTop) + 'px';
+}
+
+function openChat() {
+    if (!mobile.matches || chatSheet.open) return;
+    markRead();
+    chatSheet.showModal();
+    fitKeyboard();
+    messages.scrollTop = messages.scrollHeight;
+}
+
+function layoutChat() {
+    // 复用同一个聊天面板，切换屏幕宽度时保留记录与草稿。
+    if (mobile.matches) chatSheet.append(panel);
+    else {
+        chatSheet.close();
+        chatSheet.after(panel);
+        markRead();
+        messages.scrollTop = messages.scrollHeight;
+    }
+}
+
+mobile.addEventListener('change', layoutChat);
+window.visualViewport?.addEventListener('resize', fitKeyboard);
+window.visualViewport?.addEventListener('scroll', fitKeyboard);
+layoutChat();
+$('chat-open').onclick = $('chat-preview').onclick = bubble.onclick = openChat;
+$('chat-close').onclick = () => chatSheet.close();
+chatSheet.onclick = (event) => {
+    if (event.target === chatSheet && event.clientY < chatSheet.getBoundingClientRect().top)
+        chatSheet.close();
+};
+
+function previewChat(message, self) {
+    $('latest').textContent = (self ? '你：' : '对手：') + message;
+    if (self || !mobile.matches || chatSheet.open) return;
+    unread++;
+    $('unread').textContent = unread > 99 ? '99+' : unread;
+    $('unread').hidden = false;
+    const opponent = same(room.uid, room.white_id) ? 'black' : 'white';
+    $(opponent + '-label').closest('.player').append(bubble);
+    bubble.firstChild.textContent = message;
+    bubble.hidden = false;
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => { bubble.hidden = true; }, 4000);
 }
 
 function receiveChat(data) {
@@ -321,8 +392,9 @@ function receiveChat(data) {
     const text = document.createElement('p');
     text.textContent = data.message;
     item.append(label, text);
-    $('messages').append(item);
-    $('messages').scrollTop = $('messages').scrollHeight;
+    messages.append(item);
+    messages.scrollTop = messages.scrollHeight;
+    previewChat(data.message, self);
 }
 
 socket.onmessage = (event) => {
@@ -347,17 +419,23 @@ socket.onmessage = (event) => {
     if (data.optype === 'chat') receiveChat(data);
 };
 
-$('chat-form').onsubmit = (event) => {
-    event.preventDefault();
-    const message = $('chat-input').value.trim();
+function sendChat(message) {
     if (!message || !room || socket.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ optype: 'chat', room_id: room.room_id, uid: room.uid, message }));
-    $('chat-input').value = '';
     $('chat-error').textContent = '';
     clearTimeout(chatTimer);
     chatTimer = setTimeout(() => {
         $('chat-error').textContent = '尚未收到服务器的消息确认。';
     }, 8000);
+    return true;
+}
+
+$('chat-form').onsubmit = (event) => {
+    event.preventDefault();
+    if (sendChat($('chat-input').value.trim())) $('chat-input').value = '';
+};
+$('quick-chat').onclick = (event) => {
+    if (event.target.matches('button')) sendChat(event.target.textContent);
 };
 
 const leaveDialog = $('leave-dialog');

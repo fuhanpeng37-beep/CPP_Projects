@@ -2,7 +2,7 @@
 <html lang="zh-CN">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content" />
         <link rel="icon" href="/image/sunny.jpg" />
         <title>对战房间 · 晴日棋社</title>
         <link rel="stylesheet" href="/css/game.css" />
@@ -34,8 +34,15 @@
                     </div>
                 </div>
             </section>
-            <div class="turn" role="status">
-                <b id="turn">等待双方就绪</b><strong id="result" hidden></strong>
+            <div class="turn">
+                <span role="status"><b id="turn">等待双方就绪</b><strong id="result" hidden></strong></span>
+                <button id="chat-open" class="mobile-chat" aria-haspopup="dialog" aria-controls="chat-sheet">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M7 3h10a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5h-6l-6 3v-3.5A5 5 0 0 1 2 14V8a5 5 0 0 1 5-5Z"/>
+                        <path d="M7 9h10M7 13h6"/>
+                    </svg>
+                    聊天<span id="unread" hidden></span>
+                </button>
             </div>
             <section class="board">
                 <div class="grid">
@@ -49,9 +56,17 @@
                 </div>
                 <div class="meta"><span id="room-id">对战房间</span><span id="moves"></span></div>
             </section>
-            <section class="chat">
-                <h2>对局聊天</h2>
+            <button class="mobile-chat" id="chat-preview" aria-haspopup="dialog" aria-controls="chat-sheet">
+                <span id="latest">向对手打个招呼吧。</span><span aria-hidden="true">⌃</span>
+            </button>
+            <dialog id="chat-sheet" aria-labelledby="chat-title"></dialog>
+            <section class="chat" id="chat-panel">
+                <h2 id="chat-title">对局聊天<button class="mobile-chat" id="chat-close" aria-label="关闭聊天" autofocus>×</button></h2>
                 <div id="messages" role="log"><p id="chat-empty">向对手打个招呼吧。</p></div>
+                <div id="quick-chat" role="group" aria-label="快捷发送">
+                    <button>你好呀！</button><button>好棋！</button><button>让我想想</button>
+                    <button>承让了</button><button>再来一局？</button>
+                </div>
                 <form id="chat-form">
                     <input
                         id="chat-input"

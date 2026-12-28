@@ -573,14 +573,10 @@ canvas[aria-disabled='true'] {
         grid-column: 1;
         width: 100%;
     }
-    .chat {
-        height: 320px;
+
+    #screen {
         grid-row: 5;
     }
-    #screen {
-        grid-row: 4;
-    }
-    .room header,
     header {
         height: 86px;
     }
@@ -769,4 +765,168 @@ canvas[aria-disabled='true'] {
 }
 #result-dialog.win h1 {
     color: #bb4600;
+}
+
+.mobile-chat, #screen:empty {
+    display: none;
+}
+#quick-chat {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 12px 0;
+}
+#quick-chat button {
+    padding: 6px 10px;
+    background: #fff2d2;
+    border: 1px solid #deb886;
+    border-radius: 20px;
+    font-size: 14px;
+}
+#quick-chat button:hover {
+    background: #ffdfa1;
+}
+@media (max-width: 850px) {
+    .room header {
+        height: 98px;
+        padding-bottom: 32px;
+    }
+    .room main {
+        gap: 10px;
+    }
+    .room main > .players .player {
+        min-width: 0;
+        position: relative;
+        padding-block: 6px;
+    }
+    .mobile-chat, .turn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
+    .turn > * {
+        padding: 6px 14px;
+        font-size: clamp(14px, 4vw, 18px);
+    }
+    #chat-open {
+        position: relative;
+        background: var(--cream);
+        min-height: 42px;
+        font-size: 15px;
+        padding: 6px 11px;
+    }
+    #unread {
+        position: absolute;
+        right: -8px;
+        top: -7px;
+        background: #cb3522;
+        color: white;
+        font: bold 12px/20px sans-serif;
+        min-width: 20px;
+        padding: 0 3px;
+        border-radius: 20px;
+        box-shadow: 0 0 0 2px var(--cream);
+    }
+    #chat-bubble {
+        position: absolute;
+        bottom: 92%;
+        z-index: 2;
+        max-width: 100%;
+        padding: 4px 10px;
+        line-height: 20px;
+        background: var(--cream);
+        border: var(--line);
+        border-radius: 15px;
+        font-size: 14px;
+        box-shadow: 0 3px #56230c24;
+    }
+    #chat-bubble span, #latest {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    #chat-bubble::after {
+        content: '';
+        position: absolute;
+        bottom: -6px;
+        left: 25%;
+        width: 9px;
+        height: 9px;
+        background: var(--cream);
+        border: solid var(--ink);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+    }
+    .meta {
+        margin-top: 9px;
+        font-size: 14px;
+    }
+    #chat-preview {
+        grid-row: 4;
+        justify-content: space-between;
+        padding: 9px 15px;
+        background: var(--cream);
+        border: 1px solid #d7a368;
+        border-radius: 16px;
+        font-size: 15px;
+        min-height: 44px;
+    }
+    #chat-sheet {
+        width: min(100%, 570px);
+        max-width: none;
+        margin: auto auto 0;
+        border-radius: 26px 26px 0 0;
+        text-align: left;
+        padding: 0 0 env(safe-area-inset-bottom);
+        overflow: hidden;
+    }
+    #chat-sheet::before {
+        display: none;
+    }
+    #chat-sheet .chat {
+        height: min(60vh, 510px);
+        height: min(60dvh, 510px, var(--visible-height, 100dvh));
+        min-height: min(280px, var(--visible-height, 90vh));
+        border: none;
+        box-shadow: none;
+        border-radius: 0;
+    }
+    #chat-sheet h2 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 8px 4px 16px;
+    }
+    #chat-close {
+        flex: none;
+        width: 42px;
+        height: 42px;
+        border: none;
+        background: transparent;
+        padding: 0 !important;
+        font-size: 26px !important;
+    }
+    #messages {
+        min-height: 0;
+        overscroll-behavior: contain;
+    }
+    #quick-chat {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+    }
+    #quick-chat button {
+        flex: none;
+        padding: 7px 11px !important;
+        font-size: 14px !important;
+    }
+    #chat-send {
+        flex: none;
+    }
+    #chat-input {
+        padding: 10px;
+    }
+    body:has(#chat-sheet[open]) {
+        overflow: hidden;
+    }
 }
