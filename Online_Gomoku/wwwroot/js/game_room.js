@@ -171,8 +171,8 @@ socket.onmessage = event => {
         return;
     }
     if (!data || typeof data !== 'object') return;
-    if (data.result === false || data.result === 'false') return handleFailure(data);
-    if (data.result !== true && data.result !== 'true') return;
+    if (data.result === false) return handleFailure(data);
+    if (data.result !== true) return;
     if (data.optype === 'room_ready') return startGame(data);
     if (!room || !same(data.room_id, room.room_id) ||
         (!same(data.uid, room.white_id) && !same(data.uid, room.black_id))) return;

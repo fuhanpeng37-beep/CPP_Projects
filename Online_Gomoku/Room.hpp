@@ -160,7 +160,7 @@ public:
         {
             resp = Chess_handler(req);
             // 如果有人获胜，则更新数据库用户数据
-            if (resp["result"].asBool() && resp["winner"].isUInt64() && resp["winner"] != 0)
+            if (resp["result"].asBool() && resp["winner"].isUInt64() && resp["winner"].asUInt64() != 0)
             {
                 uint64_t winner_id = resp["winner"].asUInt64();
                 uint64_t loser_id = winner_id == _white_id ? _black_id : _white_id;

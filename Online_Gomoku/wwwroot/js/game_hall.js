@@ -42,7 +42,7 @@ function disconnect() {
 
 function handleMessage(data) {
     const { optype, result, reason } = data;
-    if (result === false || result === 'false') {
+    if (result === false) {
         if (optype === 'hall_ready') {
             setState('offline');
             disconnect();
@@ -59,7 +59,7 @@ function handleMessage(data) {
         showStatus(reason || '操作失败，请重试。', true);
         return;
     }
-    if (result !== true && result !== 'true') return;
+    if (result !== true) return;
     switch (optype) {
         case 'hall_ready':
             if (state !== 'connecting') return;
