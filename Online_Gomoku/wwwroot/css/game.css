@@ -574,7 +574,7 @@ canvas[aria-disabled='true'] {
         width: 100%;
     }
 
-    #screen {
+    .room-status {
         grid-row: 5;
     }
     header {
@@ -961,4 +961,39 @@ canvas[aria-disabled='true'] {
     body:has(#chat-sheet[open]) {
         overflow: hidden;
     }
+}
+
+.room-status {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+#show-result {
+    font-size: 14px;
+    padding: 6px 14px;
+}
+#result-dialog #result-detail {
+    margin-bottom: 14px;
+}
+#rematch-status {
+    margin: 0 0 14px;
+    border-radius: 15px;
+    padding: 10px;
+    background: #ffefc9;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+#rematch-status:empty {
+    display: none;
+}
+#rematch-actions {
+    margin-bottom: 16px;
+}
+#rematch-actions.inviting #rematch {
+    background: #fff2da;
+    color: var(--ink);
+    text-shadow: none;
+    box-shadow: 0 4px #56230c;
 }

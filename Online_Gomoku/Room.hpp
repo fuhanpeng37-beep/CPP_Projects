@@ -2,6 +2,8 @@
 
 #include "db.hpp"
 #include "Online.hpp"
+#include <algorithm>
+#include <memory>
 #include <cstdlib>
 #include <ctime>
 
@@ -17,11 +19,11 @@ typedef enum
     GAME_OVER   // 游戏结束
 } Room_statu;
 
-class Room
+class Room : public std::enable_shared_from_this<Room>
 {
 public:
-    Room(uint64_t room_id, Table_user *table_user, Online_manager *online_manager)
-        : _room_id(room_id), _room_statu(GAME_WAIT), _player_count(0),
+    Room(uint64_t room_id, Table_user *table_user, Online_manager *online_manager, wsserver_t *server)
+        : _server(server), _room_id(room_id), _room_statu(GAME_WAIT), _player_count(0),
           _table_user(table_user), _online_manager(online_manager),
           _board(BOARD_ROW, std::vector<int>(BOARD_ROW, 0))
     {
@@ -83,6 +85,7 @@ public:
             _online_manager->Is_in_game_room(_black_id))
         {
             _room_statu = GAME_START;
+            _next_uid = _white_id;
             Stop_ready_timer();
             resp["optype"] = "game_start";
             resp["reason"] = "双方准备完毕，游戏开始!";
@@ -93,6 +96,66 @@ public:
         }
 
         return resp;
+    }
+
+    // 同一房间跨局复用，邀请编号防止迟到的回复操作下一次邀请。
+    void Rematch_handler(const Json::Value &req)
+    {
+        const uint64_t uid = req["uid"].asUInt64();
+        const std::string op = req["optype"].asString();
+        if (_room_statu != GAME_OVER || _player_count != 2 ||
+            (uid != _white_id && uid != _black_id) ||
+            !_online_manager->Is_in_game_room(_white_id) ||
+            !_online_manager->Is_in_game_room(_black_id))
+            return Send_error(uid, "rematch_error", "当前无法再战，请返回大厅。");
+        if (!req["round"].isUInt64() || req["round"].asUInt64() != _round)
+            return Send_error(uid, "rematch_error", "对局已更新。");
+
+        if (op == "rematch_request" && !_inviter)
+        {
+            _inviter = uid;
+            const uint64_t id = ++_invite_id;
+            std::weak_ptr<Room> weak = shared_from_this();
+            const int seconds = 15;
+            _invite_timer = _server->set_timer(seconds * 1000, [weak, id](const websocketpp::lib::error_code &ec)
+            {
+                if (ec)
+                    return;
+                auto room = weak.lock();
+                if (room && room->_inviter && room->_invite_id == id)
+                    room->End_invite("rematch_cancel", "再战邀请已超时");
+            });
+            Json::Value resp = Rematch_event(op);
+            resp["seconds"] = seconds;
+            return Boardcast(resp);
+        }
+
+        if (!_inviter || (op != "rematch_request" &&
+            (!req["invite_id"].isUInt64() || req["invite_id"].asUInt64() != _invite_id)))
+            return Send_error(uid, "rematch_error", "邀请已失效。");
+        if (uid == _inviter)
+        {
+            if (op == "rematch_cancel")
+                return End_invite(op, "再战邀请已撤回");
+            return Send_error(uid, "rematch_error", "正在等待对手回应。");
+        }
+        if (op == "rematch_reject")
+            return End_invite(op, "再战邀请已拒绝");
+        // 同时点击再来一局也表示双方同意。
+        if (op != "rematch_accept" && op != "rematch_request")
+            return Send_error(uid, "rematch_error", "无效的邀请操作。");
+
+        Clear_invite();
+        std::swap(_white_id, _black_id);
+        for (auto &row : _board)
+            std::fill(row.begin(), row.end(), 0);
+        _next_uid = _white_id;
+        ++_round;
+        _room_statu = GAME_START;
+        Json::Value resp = Rematch_event("rematch_start");
+        resp["white_id"] = (Json::UInt64)_white_id;
+        resp["black_id"] = (Json::UInt64)_black_id;
+        Boardcast(resp);
     }
 
     // 处理下棋动作
@@ -153,6 +216,7 @@ public:
         }
         int cur_uid_color = cur_uid == _black_id ? CHESS_BLACK : CHESS_WHITE;
         _board[row][col] = cur_uid_color;
+        _next_uid = cur_uid == _white_id ? _black_id : _white_id;
 
         // 4.判断下这步棋之后是否有玩家获胜
         resp["optype"] = "put_chess";
@@ -226,6 +290,14 @@ public:
             Update_players_info(resp["winner"].asUInt64(), uid);
             _room_statu = GAME_OVER;
         }
+        else if (_room_statu == GAME_OVER && _player_count == 2)
+        {
+            resp = Rematch_event("rematch_cancel");
+            resp["reason"] = "对手已离开房间";
+            resp["left"] = true;
+            Clear_invite();
+        }
+        _left_uid = uid;
         _player_count--;
         // 广播掉线信息
         if (!resp.isNull())
@@ -247,12 +319,21 @@ public:
             return Boardcast(resp);
         }
         // 2.根据不同的请求类型，调用不同的处理函数
+        if (req["optype"].isString() && req["optype"].asString().find("rematch_") == 0)
+            return Rematch_handler(req);
         if (req["optype"] == "player_ready")
         {
             resp = Ready_handler(req);
         }
         else if (req["optype"] == "put_chess")
         {
+            // 首局兼容旧客户端，再战后忽略上一局延迟到达的落子。
+            if ((_round > 1 || req.isMember("round")) &&
+                (!req["round"].isUInt64() || req["round"].asUInt64() != _round))
+                return;
+            const uint64_t uid = req["uid"].asUInt64();
+            if (_room_statu == GAME_START && uid != _next_uid)
+                return Send_error(uid, "put_chess", "还没轮到你落子。");
             resp = Chess_handler(req);
             // 如果有人获胜，则更新数据库用户数据
             if (resp["result"].asBool() && resp["winner"].isUInt64() && resp["winner"].asUInt64() != 0)
@@ -287,13 +368,13 @@ public:
 
         // 获取房间内所有用户的通信连接，并发送响应信息
         auto white_conn = _online_manager->Get_conn_from_game_room(_white_id);
-        if (white_conn.get() != nullptr)
+        if (_left_uid != _white_id && white_conn.get() != nullptr)
         {
             white_conn->send(body);
         }
 
         auto black_conn = _online_manager->Get_conn_from_game_room(_black_id);
-        if (black_conn.get() != nullptr)
+        if (_left_uid != _black_id && black_conn.get() != nullptr)
         {
             black_conn->send(body);
         }
@@ -398,6 +479,58 @@ private:
     }
 
 private:
+    Json::Value Rematch_event(const std::string &op)
+    {
+        Json::Value resp;
+        resp["optype"] = op;
+        resp["result"] = true;
+        resp["room_id"] = (Json::UInt64)_room_id;
+        resp["round"] = (Json::UInt64)_round;
+        resp["invite_id"] = (Json::UInt64)_invite_id;
+        resp["inviter"] = (Json::UInt64)_inviter;
+        return resp;
+    }
+
+    void Send_error(uint64_t uid, const std::string &op, const std::string &reason)
+    {
+        auto conn = _online_manager->Get_conn_from_game_room(uid);
+        if (!conn)
+            return;
+        Json::Value resp;
+        resp["optype"] = op;
+        resp["room_id"] = (Json::UInt64)_room_id;
+        resp["result"] = false;
+        resp["reason"] = reason;
+        std::string body;
+        Json_Util::Serialize(resp, body);
+        conn->send(body);
+    }
+
+    void Clear_invite()
+    {
+        _inviter = 0;
+        if (_invite_timer)
+        {
+            _invite_timer->cancel();
+            _invite_timer.reset();
+        }
+    }
+
+    void End_invite(const std::string &op, const std::string &reason)
+    {
+        Json::Value resp = Rematch_event(op);
+        resp["reason"] = reason;
+        Clear_invite();
+        Boardcast(resp);
+    }
+
+    wsserver_t *_server;
+    uint64_t _next_uid = 0;
+    uint64_t _round = 1;
+    uint64_t _invite_id = 0;
+    uint64_t _inviter = 0;
+    uint64_t _left_uid = 0;
+    wsserver_t::timer_ptr _invite_timer;
     uint64_t _room_id;
     Room_statu _room_statu;
     wsserver_t::timer_ptr _ready_timer;
@@ -440,7 +573,7 @@ public:
 
         std::unique_lock<std::mutex> lock(_mutex);
         // 2.创建房间类
-        Room_ptr rp(new Room(_next_rid, _table_user, _online_manager));
+        Room_ptr rp(new Room(_next_rid, _table_user, _online_manager, _server));
 
         // 3.房间内加入玩家信息
         // 随机分配白黑棋

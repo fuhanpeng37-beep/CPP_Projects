@@ -79,7 +79,10 @@
                 </form>
                 <p class="error" id="chat-error" role="status"></p>
             </section>
-            <p id="screen" role="status">正在连接房间…</p>
+            <section class="room-status">
+                <p id="screen" role="status">正在连接房间…</p>
+                <button class="btn" id="show-result" hidden>查看结算</button>
+            </section>
             <dialog id="ready-dialog" aria-labelledby="ready-title">
                 <h1 id="ready-title">匹配成功</h1>
                 <section class="players">
@@ -108,9 +111,14 @@
                     <span id="winner-color"></span>
                     <h1 id="result-title"></h1>
                     <p id="result-detail"></p>
+                    <p id="rematch-status" role="status"></p>
+                    <div id="rematch-actions">
+                        <button type="button" class="btn" id="rematch-reject" hidden>拒绝</button>
+                        <button type="button" class="primary" id="rematch">再来一局</button>
+                    </div>
                     <div>
                         <button class="btn" value="review" autofocus>查看棋盘</button>
-                        <button class="primary" value="hall">返回大厅</button>
+                        <button type="button" class="btn" value="hall" id="result-hall">返回大厅</button>
                     </div>
                 </form>
             </dialog>

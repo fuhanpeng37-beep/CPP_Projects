@@ -111,7 +111,7 @@ function update() {
 function put(row, col) {
     if (!started || ended || !myTurn || pending || socket.readyState !== WebSocket.OPEN) return;
     if (row < 0 || row > 14 || col < 0 || col > 14 || board[row][col]) return;
-    socket.send(JSON.stringify({ optype: 'put_chess', room_id: room.room_id, uid: room.uid, row, col }));
+    socket.send(JSON.stringify({ optype: 'put_chess', room_id: room.room_id, round: roundNumber, row, col }));
     pending = true;
     update();
     // 未确认时保持锁定，避免重复落子。
@@ -155,6 +155,7 @@ socket.onopen = () => {
     update();
 };
 socket.onclose = () => {
+    if (ended) stopInvitation('连接已断开，请返回大厅。', true);
     clearTimeout(readyTimer);
     clearMove();
     clearTimeout(chatTimer);
@@ -167,6 +168,13 @@ socket.onclose = () => {
 };
 
 function handleFailure({ optype, reason }) {
+    if (optype === 'rematch_error') {
+        if (ended) {
+            setRematchBusy(false);
+            $('rematch-status').textContent = reason;
+        }
+        return;
+    }
     // 服务端在房间中也用 hall_ready 通知会话失效。
     if (
         optype === 'hall_ready' ||
@@ -208,11 +216,7 @@ function enterRoom(data) {
     room = data;
 
     $('room-id').textContent = `房间 #${room_id}`;
-    for (const color of ['white', 'black']) {
-        const player = room[color + '_id'];
-        $(color + '-id').textContent = `玩家 ${player}`;
-        $(color + '-label').textContent = same(uid, player) ? '你' : '对手';
-    }
+    renderPlayers();
     $('screen').textContent = '双方准备后开始对局';
     renderReady();
     readyDialog.showModal();
@@ -273,9 +277,109 @@ $('ready').onclick = () => {
 };
 readyDialog.oncancel = (event) => event.preventDefault();
 $('cancel-ready').onclick = () => leaveRoom('/game_hall.html');
-resultDialog.onclose = () => {
-    if (resultDialog.returnValue === 'hall') leaveRoom('/game_hall.html');
+function renderPlayers() {
+    for (const color of ['white', 'black']) {
+        const player = room[color + '_id'];
+        $(color + '-id').textContent = `玩家 ${player}`;
+        $(color + '-label').textContent = same(room.uid, player) ? '你' : '对手';
+    }
+}
+
+let roundNumber = 1;
+let invitation = null;
+let inviteTimer;
+
+function showResult() {
+    chatSheet.close();
+    if (!resultDialog.open) resultDialog.showModal();
+}
+
+function setRematchBusy(busy) {
+    $('rematch').disabled = $('rematch-reject').disabled = busy;
+}
+
+function stopInvitation(message, unavailable = false) {
+    clearInterval(inviteTimer);
+    invitation = null;
+    setRematchBusy(false);
+    $('rematch-actions').hidden = unavailable;
+    $('rematch-actions').classList.remove('inviting');
+    $('rematch-reject').hidden = true;
+    $('rematch').textContent = '再来一局';
+    $('rematch-status').textContent = message;
+    $('show-result').textContent = unavailable ? '查看结算' : '结算与再战';
+}
+
+function sendRematch(optype) {
+    if (!ended || destination || socket.readyState !== WebSocket.OPEN || $('rematch').disabled) return;
+    setRematchBusy(true);
+    socket.send(JSON.stringify({
+        optype, room_id: room.room_id, round: roundNumber, invite_id: invitation?.invite_id,
+    }));
+}
+
+$('show-result').onclick = showResult;
+$('result-hall').onclick = () => leaveRoom('/game_hall.html');
+$('rematch-reject').onclick = () => sendRematch('rematch_reject');
+$('rematch').onclick = () => {
+    if (!invitation) return sendRematch('rematch_request');
+    sendRematch(same(invitation.inviter, room.uid) ? 'rematch_cancel' : 'rematch_accept');
 };
+
+function handleRematch(data) {
+    if (!ended) return;
+    if (data.optype === 'rematch_start') {
+        if (data.round !== roundNumber + 1) return;
+        roundNumber = data.round;
+        stopInvitation('');
+        resultDialog.close();
+        chatSheet.close();
+        room.white_id = data.white_id;
+        room.black_id = data.black_id;
+        renderPlayers();
+        for (const row of board) row.fill(0);
+        clearMove();
+        moves = 0;
+        last = null;
+        cursor = [7, 7];
+        keyboard = false;
+        ended = false;
+        myTurn = same(room.uid, room.white_id);
+        $('result').hidden = $('show-result').hidden = true;
+        $('screen').textContent = '';
+        draw();
+        update();
+        notify(`第 ${roundNumber} 局开始，你执${myTurn ? '白棋，先行' : '黑棋，后手'}`);
+        return;
+    }
+    if (data.round !== roundNumber) return;
+    if (data.optype === 'rematch_request') {
+        invitation = data;
+        const mine = same(data.inviter, room.uid);
+        const deadline = Date.now() + data.seconds * 1000;
+        setRematchBusy(false);
+        $('rematch-actions').classList.toggle('inviting', mine);
+        $('rematch-reject').hidden = mine;
+        $('rematch').textContent = mine ? '撤回邀请' : '接受再战';
+        $('show-result').textContent = mine ? '等待回应' : '查看邀请';
+        function tick() {
+            const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            $('rematch-status').textContent =
+                (mine ? '等待对手回应' : '对手邀请你再战') + ` · ${seconds} 秒`;
+            if (!seconds) {
+                clearInterval(inviteTimer);
+                setRematchBusy(true);
+            }
+        }
+        clearInterval(inviteTimer);
+        inviteTimer = setInterval(tick, 250);
+        tick();
+        showResult();
+    } else if (data.optype === 'rematch_cancel' || data.optype === 'rematch_reject') {
+        stopInvitation(data.reason, data.left);
+        if (!resultDialog.open) $('screen').textContent = data.reason;
+    }
+}
 
 function handlePreparation(data) {
     if (started || ended) return;
@@ -335,8 +439,9 @@ function receiveMove({ row, col, uid, winner, reason }) {
         $('result-title').textContent = won ? '你赢了！' : '本局惜败';
         $('result-detail').textContent =
             (disconnected ? '对手已离开' : '五子连珠') + ` · 共 ${moves} 手`;
-        chatSheet.close();
-        resultDialog.showModal();
+        $('show-result').hidden = false;
+        stopInvitation(disconnected ? '' : '再战将交换黑白棋，白棋先行', disconnected);
+        showResult();
     }
     update();
 }
@@ -444,6 +549,7 @@ socket.onmessage = (event) => {
     if (data.result !== true) return;
     if (data.optype === 'room_ready') return enterRoom(data);
     if (!room || !same(data.room_id, room.room_id)) return;
+    if (data.optype?.startsWith('rematch_')) return handleRematch(data);
     // 准备与取消事件只有房间号，没有玩家 uid。
     if (['ready_update', 'game_start', 'game_cancel'].includes(data.optype))
         return handlePreparation(data);
